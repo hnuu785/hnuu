@@ -30,6 +30,7 @@ test("방문자는 공개 서재를 볼 수 있고 편집 기능은 로그인해
 test("홈 소개와 메뉴 이동, 새로고침 후의 화면을 확인한다", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation");
+  await expect(nav.getByRole("link")).toHaveText(["Home", "Paper Read"]);
   const main = page.getByRole("main");
   await expect(main).toContainText("안녕하세요, hnuu입니다.");
   await expect(main).toContainText("이곳은 저의 작은 기록 공간입니다.");
@@ -39,7 +40,6 @@ test("홈 소개와 메뉴 이동, 새로고침 후의 화면을 확인한다", 
   await expect(activeLink).toHaveAccessibleName("Home");
 
   for (const [name, path, heading] of [
-    ["Archive", "/archive/", "Archive"],
     ["Paper Read", "/paper-read/", "Paper Read"],
     ["Home", "/", "hnuu"],
   ]) {

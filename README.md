@@ -1,6 +1,6 @@
 # hnuu
 
-[공개 홈](https://hnuu.qksksk785.workers.dev/)은 Next.js App Router(앱 라우터)로 만든 개인 기록 공간입니다. Home(홈), Archive(글 모음), Paper Read(논문 읽기)로 구성됩니다. 아직 글이 없는 메뉴에는 안내 문구를 표시합니다.
+[공개 홈](https://hnuu.qksksk785.workers.dev/)은 Next.js App Router(앱 라우터)로 만든 개인 기록 공간입니다. Home(홈)과 Paper Read(논문 읽기)로 구성됩니다.
 
 ## 로컬 실행
 
@@ -37,9 +37,8 @@ npm run dev
 
 | 바꿀 내용 | 파일 또는 폴더 |
 | --- | --- |
-| 이름, 인사말, 한 줄 소개, 메뉴와 안내 문구 | [site.ts](apps/web/src/content/site.ts) |
+| 이름, 인사말, 한 줄 소개, 메뉴 | [site.ts](apps/web/src/content/site.ts) |
 | 홈 제목과 소개 배치 | [page.tsx](apps/web/src/app/page.tsx), [page.module.css](apps/web/src/app/page.module.css) |
-| 글 목록 | [archive/page.tsx](apps/web/src/app/archive/page.tsx) |
 | 서재와 뷰어, 기기 저장 및 동기화 | [papers](apps/web/src/features/papers) |
 | 비밀번호 인증, 파일과 주석 저장 | [worker](apps/worker/src) |
 | 메뉴 연결과 현재 위치 표시 | [site-header.tsx](apps/web/src/components/site-header.tsx) |
@@ -50,7 +49,7 @@ npm run dev
 
 - `apps/web`은 경로, 콘텐츠, 페이지 구성과 Next.js 설정을 관리합니다.
 - `apps/worker`는 `GET /api/public/papers`와 `GET /api/public/papers/:id`에서 목록 및 주석이 반영된 PDF를 제공합니다. 원본과 변경분을 따로 가져오거나 추가, 수정, 삭제하려면 인증이 필요합니다. Cloudflare Durable Object(영속 객체)의 SQLite에 원본과 주석 변경분을 분리해 보관합니다.
-- `packages/ui`는 탐색 메뉴와 빈 목록처럼 여러 페이지에서 쓰는 요소를 제공합니다. 앱의 문구나 경로를 직접 참조하지 않습니다. 앱에서는 `@hnuu/ui/navigation`처럼 패키지에서 공개한 경로로 가져옵니다.
+- `packages/ui`는 탐색 메뉴와 404 화면에 쓰는 공통 요소를 제공합니다. 앱의 문구나 경로를 직접 참조하지 않습니다. 앱에서는 `@hnuu/ui/navigation`처럼 패키지에서 공개한 경로로 가져옵니다.
 - `tests`는 반응형 화면과 메뉴, 로그인 전 접근 제한을 검사합니다. 로컬 데스크톱에서는 테스트 논문을 만들어 텍스트 선택, 주석 저장, 연결 복구, 다운로드와 다른 브라우저에서의 복원도 확인합니다.
 
 ## 검사와 배포

@@ -16,7 +16,7 @@ function verified(data) {
   return createHash("sha256").update(data).digest("hex") === sha256;
 }
 
-async function getArchive() {
+async function loadPdfJsZip() {
   if (existsSync(cache)) {
     const bytes = readFileSync(cache);
     if (verified(bytes)) return bytes;
@@ -31,7 +31,7 @@ async function getArchive() {
   return bytes;
 }
 
-const entries = unzipSync(await getArchive(), {
+const entries = unzipSync(await loadPdfJsZip(), {
   filter: ({ name }) => !name.endsWith("/") && !/\.(map|pdf)$/i.test(name),
 });
 

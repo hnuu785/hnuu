@@ -6,11 +6,6 @@ export const profile = {
 
 export const pages = {
   home: { title: "Home", href: "/" },
-  archive: {
-    title: "Archive",
-    href: "/archive/",
-    message: "아직 작성한 글이 없습니다.",
-  },
   paperRead: {
     title: "Paper Read",
     href: "/paper-read/",
