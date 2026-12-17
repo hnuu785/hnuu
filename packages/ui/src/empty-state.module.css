@@ -1,0 +1,24 @@
+.emptyState {
+  display: grid;
+  justify-items: center;
+  gap: clamp(0.75rem, 2.3svh, 1.5rem);
+  text-align: center;
+}
+
+.emptyState h1,
+.emptyState p {
+  margin: 0;
+}
+
+.emptyState h1 {
+  font-size: clamp(2.4rem, min(11vw, 9svh), 5rem);
+  font-weight: 600;
+  letter-spacing: -0.05em;
+  line-height: 1.1;
+}
+
+.emptyState p {
+  font-size: clamp(1rem, 1.6vw, 1.25rem);
+  line-height: 1.6;
+  letter-spacing: -0.025em;
+}

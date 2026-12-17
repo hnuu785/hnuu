@@ -1,0 +1,56 @@
+* {
+  box-sizing: border-box;
+}
+
+html {
+  color: #122f51;
+  background: #86cefc;
+  font-family: "Nunito Variable", "Pretendard Variable", system-ui, sans-serif;
+  word-break: keep-all;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-rows: auto 1fr 35svh;
+  min-height: max(100svh, 21rem);
+  min-height: max(100dvh, 21rem);
+}
+
+.landscape {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.landscape img {
+  object-fit: cover;
+  object-position: 50% 80%;
+}
+
+main {
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.25em;
+}
+
+a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+  border-radius: 0.25rem;
+}
+
+@media (max-height: 500px) {
+  main {
+    padding-block: 0.5rem;
+  }
+}

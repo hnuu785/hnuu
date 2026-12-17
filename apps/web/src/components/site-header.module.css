@@ -1,0 +1,48 @@
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: min(86%, 1360px);
+  min-height: clamp(4.5rem, 12svh, 7.5rem);
+  margin-inline: auto;
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  min-height: 44px;
+  font-size: clamp(1.5rem, 2.2vw, 2rem);
+  font-weight: 600;
+  letter-spacing: -0.055em;
+  line-height: 1;
+  text-decoration: none;
+}
+
+.logo img {
+  width: 1.42em;
+  height: auto;
+}
+
+@media (max-width: 700px) {
+  .header {
+    width: 90%;
+    min-height: 5rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .logo span {
+    display: none;
+  }
+
+  .logo {
+    min-width: 44px;
+  }
+}
+
+@media (max-height: 500px) {
+  .header {
+    min-height: 3.5rem;
+  }
+}

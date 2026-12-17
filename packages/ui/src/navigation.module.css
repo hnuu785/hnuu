@@ -1,0 +1,47 @@
+.navigation {
+  display: flex;
+  align-items: center;
+  gap: clamp(1.125rem, 3.4vw, 3.25rem);
+  font-size: clamp(1rem, 1.35vw, 1.1875rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+}
+
+.navigation a {
+  position: relative;
+  display: inline-grid;
+  min-height: 44px;
+  place-items: center;
+  text-decoration: none;
+}
+
+.navigation a::after {
+  content: "";
+  position: absolute;
+  bottom: 0.15em;
+  left: -3%;
+  width: 106%;
+  height: 0.2em;
+  background: currentColor;
+  border-radius: 90% 30% 80% 60%;
+  transform: scaleX(0) rotate(-2deg);
+}
+
+.navigation a[aria-current="page"]::after {
+  transform: scaleX(1) rotate(-2deg);
+}
+
+@media (hover: hover) {
+  .navigation a:not([aria-current]):hover::after {
+    transform: scaleX(0.8) rotate(-2deg);
+    opacity: 0.35;
+  }
+}
+
+@media (max-width: 500px) {
+  .navigation {
+    gap: 4.3vw;
+    font-size: clamp(0.875rem, 4vw, 1rem);
+  }
+}
