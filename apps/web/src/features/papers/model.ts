@@ -1,4 +1,4 @@
-export const MAX_BYTES = 32 * 1024 * 1024;
+export { MAX_BYTES, MAX_PDF_MIB, remainingBytes } from "../../../../../packages/papers/limits";
 
 export type PublicPaper = {
   id: string;

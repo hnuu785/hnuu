@@ -1,6 +1,6 @@
-import { hex, HttpError, json, privateHeaders, readBody } from "./http";
+import { remainingBytes } from "../../../packages/papers/limits";
+import { hex, HttpError, json, privateHeaders } from "./http";
 
-const uploadLimit = 32 * 1024 * 1024;
 const blockSize = 512 * 1024;
 const columns = "id, name, size, updatedAt, version";
 type Paper = {
@@ -42,6 +42,12 @@ export class Papers {
         revision INTEGER NOT NULL, position INTEGER NOT NULL, data BLOB NOT NULL,
         PRIMARY KEY (paper, revision, position)
       );
+      CREATE TABLE IF NOT EXISTS upload_blocks (
+        upload TEXT NOT NULL, position INTEGER NOT NULL, data BLOB NOT NULL,
+        PRIMARY KEY (upload, position)
+      );
+      -- A cold start cannot have any uploads still in progress.
+      DELETE FROM upload_blocks;
     `);
   }
 
@@ -82,42 +88,73 @@ export class Papers {
     return this.sql.exec<Paper>("SELECT * FROM papers WHERE id = ?", id).toArray()[0];
   }
 
+  // Keep only one block in memory. Incomplete uploads are never visible to readers.
+  private async stage(request: Request, upload: string, limit: number, full: boolean, originalId?: string) {
+    const length = request.headers.get("Content-Length");
+    if (length !== null && (!/^\d+$/.test(length) || Number(length) > limit)) {
+      throw new HttpError(413, "too_large");
+    }
+    const reader = request.body?.getReader({ mode: "byob" });
+    const digest = originalId ? new crypto.DigestStream("SHA-256") : null;
+    const writer = digest?.getWriter();
+    let size = 0;
+    try {
+      while (reader) {
+        const { done, value } = await reader.readAtLeast(blockSize, new Uint8Array(blockSize));
+        if (done) break;
+        if (size + value.byteLength > limit) throw new HttpError(413, "too_large");
+        if (full && !size && !new TextDecoder().decode(value.subarray(0, 1024)).includes("%PDF-")) {
+          throw new HttpError(400, "invalid_pdf");
+        }
+        if (writer) await writer.write(value);
+        this.sql.exec("INSERT INTO upload_blocks VALUES (?, ?, ?)", upload, size,
+          value.byteLength === value.buffer.byteLength ? value.buffer : value.slice().buffer);
+        size += value.byteLength;
+      }
+    } finally {
+      reader?.releaseLock();
+      await writer?.close();
+    }
+    if (full && !size) throw new HttpError(400, "invalid_pdf");
+    if (length !== null && size !== Number(length)) throw new HttpError(400, "incomplete_upload");
+    if (digest && hex(await digest.digest) !== originalId) throw new HttpError(400, "invalid_id");
+    return size;
+  }
+
   private async write(request: Request, id: string, changes: boolean) {
     const name = changes ? null : paperName(request);
     const mode = changes ? request.headers.get("X-Paper-Mode") : "full";
     if (mode !== "full" && mode !== "append") throw new HttpError(400, "invalid_mode");
-    const data = await readBody(request, uploadLimit);
-    if (mode === "full" && !new TextDecoder().decode(data.subarray(0, 1024)).includes("%PDF-")) {
-      throw new HttpError(400, "invalid_pdf");
-    }
-    if (!changes && hex(await crypto.subtle.digest("SHA-256", data)) !== id) {
-      throw new HttpError(400, "invalid_id");
-    }
-
-    // Original bytes always occupy revision 0. Only one annotation revision is kept.
-    const result = this.storage.transactionSync(() => {
+    const expected = request.headers.get("If-Match");
+    const checkVersion = () => {
       const paper = this.lookup(id);
-      const expected = request.headers.get("If-Match");
-      let revision = 0;
-      if (!changes) {
-        if (paper || expected !== "0") throw new HttpError(409, "conflict");
-        this.sql.exec("INSERT INTO papers (id, name, size, updatedAt) VALUES (?, ?, ?, ?)",
-          id, name, data.byteLength, Date.now());
-      } else {
-        if (!paper) throw new HttpError(404, "not_found");
-        if (String(paper.version) !== expected) throw new HttpError(409, "conflict");
-        revision = paper.version + 1;
-        this.sql.exec("DELETE FROM blocks WHERE paper = ? AND revision > 0", id);
-        this.sql.exec("UPDATE papers SET version = ?, mode = ?, changesSize = ?, updatedAt = ? WHERE id = ?",
-          revision, mode, data.byteLength, Date.now(), id);
-      }
-      for (let offset = 0; offset < data.byteLength; offset += blockSize) {
-        this.sql.exec("INSERT INTO blocks VALUES (?, ?, ?, ?)",
-          id, revision, offset, data.slice(offset, offset + blockSize).buffer);
-      }
-      return this.sql.exec(`SELECT ${columns} FROM papers WHERE id = ?`, id).one();
-    });
-    return json(result);
+      if (changes && !paper) throw new HttpError(404, "not_found");
+      if ((!changes && paper) || String(paper?.version ?? 0) !== expected) throw new HttpError(409, "conflict");
+      return paper;
+    };
+    const limit = remainingBytes(mode, checkVersion()?.size ?? 0);
+    const upload = crypto.randomUUID();
+    try {
+      const size = await this.stage(request, upload, limit, mode === "full", changes ? undefined : id);
+      return json(this.storage.transactionSync(() => {
+        // Another editor may have saved while the request was streaming.
+        const paper = checkVersion();
+        const revision = paper ? paper.version + 1 : 0;
+        if (!paper) {
+          this.sql.exec("INSERT INTO papers (id, name, size, updatedAt) VALUES (?, ?, ?, ?)",
+            id, name, size, Date.now());
+        } else {
+          this.sql.exec("DELETE FROM blocks WHERE paper = ? AND revision > 0", id);
+          this.sql.exec("UPDATE papers SET version = ?, mode = ?, changesSize = ?, updatedAt = ? WHERE id = ?",
+            revision, mode, size, Date.now(), id);
+        }
+        this.sql.exec(`INSERT INTO blocks (paper, revision, position, data)
+          SELECT ?, ?, position, data FROM upload_blocks WHERE upload = ?`, id, revision, upload);
+        return this.sql.exec(`SELECT ${columns} FROM papers WHERE id = ?`, id).one();
+      }));
+    } finally {
+      this.sql.exec("DELETE FROM upload_blocks WHERE upload = ?", upload);
+    }
   }
 
   private read(paper: Paper, view: "original" | "changes" | "public") {

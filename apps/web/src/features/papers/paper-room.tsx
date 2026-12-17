@@ -8,7 +8,7 @@ import {
   addPaper, download, errorMessage, identify, listEntries, openPaper, originalFor,
   type DocumentFile, type Entry,
 } from "./library";
-import type { Session } from "./model";
+import { MAX_PDF_MIB, type Session } from "./model";
 import { Reader } from "./reader";
 import { PaperItem, PublicLibrary } from "./public-library";
 import styles from "./paper-room.module.css";
@@ -196,7 +196,7 @@ function Library({ cache, lock }: { cache: PaperCache; lock: () => void }) {
         <button className={styles.drop} data-drag={drag} onClick={() => picker.current?.click()}>
           <span className={styles.emblem}><UploadCloud size={26} /></span>
           PDF를 여기에 놓거나 기기에서 선택하세요
-          <small>파일당 최대 32 MB</small>
+          <small>주석 포함 파일당 최대 {MAX_PDF_MIB} MB</small>
         </button>
       ) : (
         <ul className={styles.list}>

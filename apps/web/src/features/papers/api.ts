@@ -16,7 +16,7 @@ async function request(path: string, init: RequestInit = {}) {
     mode: "same-origin",
     redirect: "error",
     cache: "no-store",
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(path.includes("/papers/") ? 5 * 60_000 : 60_000),
   });
   if (!response.ok) throw new ApiError(response.status);
   return response;

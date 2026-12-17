@@ -1,6 +1,6 @@
 import { api, ApiError } from "./api";
 import type { PaperCache } from "./cache";
-import { MAX_BYTES, type Changes, type Draft, type Paper } from "./model";
+import { MAX_BYTES, MAX_PDF_MIB, remainingBytes, type Changes, type Draft, type Paper } from "./model";
 
 export type Entry = { paper: Paper; pending: boolean; conflict: boolean };
 export type DocumentFile = {
@@ -29,7 +29,7 @@ export function errorMessage(error: unknown) {
       case 401: return "로그인이 만료되었습니다. 다시 로그인해 주세요.";
       case 404: return "다른 기기에서 삭제된 논문입니다.";
       case 409: return "다른 기기에서 변경했습니다. 이 기기의 사본을 다운로드한 후 서버본을 열어 주세요.";
-      case 413: return "한 파일은 32 MB까지 저장할 수 있습니다.";
+      case 413: return `주석을 포함한 PDF는 파일당 ${MAX_PDF_MIB} MB까지 서버에 저장할 수 있습니다.`;
       case 429: return "로그인 시도가 많습니다. 5분 후 다시 시도해 주세요.";
     }
   }
@@ -111,16 +111,24 @@ export async function addPaper(cache: PaperCache, paper: Paper, original: File):
 // PDF.js writes incremental updates. Keep the immutable original on both sides
 // and send just its suffix, falling back to the full PDF if it was rewritten.
 export async function changesFor(original: Blob, data: Uint8Array<ArrayBuffer>): Promise<Changes> {
-  const prefix = new Uint8Array(await original.arrayBuffer());
-  let append = data.length >= prefix.length;
-  for (let i = 0; append && i < prefix.length; i++) append = prefix[i] === data[i];
+  // Avoid making a second full-size ArrayBuffer while PDF.js holds the edited PDF.
+  const step = 2 * 1024 * 1024;
+  let append = data.length >= original.size;
+  for (let offset = 0; append && offset < original.size; offset += step) {
+    const chunk = new Uint8Array(await original.slice(offset, offset + step).arrayBuffer());
+    for (let i = 0; append && i < chunk.length; i++) append = chunk[i] === data[offset + i];
+  }
   return append
-    ? { mode: "append", bytes: new Blob([data.subarray(prefix.length)]) }
+    ? { mode: "append", bytes: new Blob([data.subarray(original.size)]) }
     : { mode: "full", bytes: new Blob([data]) };
 }
 
 export async function syncDraft(cache: PaperCache, draft: Draft, original: Blob): Promise<Paper> {
   let { paper } = draft;
+  // Keep an oversized draft locally so the editor can still recover or export it.
+  if (draft.changes.bytes.size > remainingBytes(draft.changes.mode, original.size)) {
+    throw new ApiError(413);
+  }
   if (paper.version === 0) {
     paper = await api.create(paper, original);
     if (draft.changes.bytes.size) {
