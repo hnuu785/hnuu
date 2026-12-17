@@ -29,7 +29,7 @@ export function loadViewer(
   file: Blob,
   filename: string,
   signal: AbortSignal,
-  changed: () => void,
+  changed?: () => void,
 ): Promise<Viewer> {
   return new Promise((resolve, reject) => {
     const timeout = window.setTimeout(() => reject(new Error("Viewer unavailable")), 25_000);
@@ -37,12 +37,19 @@ export function loadViewer(
 
     async function launch(win: ViewerWindow) {
       const app = win.PDFViewerApplication;
+      const editable = !!changed;
       win.PDFViewerApplicationOptions.setAll({
         defaultUrl: "",
         disablePreferences: true,
         disableHistory: true,
-        enableComment: true,
-        enableHighlightFloatingButton: true,
+        enableComment: editable,
+        enableHighlightFloatingButton: editable,
+        // AnnotationEditorType.DISABLE (-1) skips editor initialization entirely.
+        // AnnotationMode.ENABLE (1) displays markup without interactive forms.
+        annotationEditorMode: editable ? 0 : -1,
+        annotationMode: editable ? 2 : 1,
+        supportsDownloading: editable,
+        ...(!editable && { enableXfa: false }),
         enableScripting: false,
         enableNova: false,
         externalLinkTarget: 2,
@@ -53,6 +60,13 @@ export function loadViewer(
       css.rel = "stylesheet";
       css.href = "/reader.css";
       doc.head.append(css);
+      if (!editable) {
+        // Keep single-click popups for existing comments. A double click otherwise
+        // tries to switch to an editor that is unavailable in read-only mode.
+        doc.addEventListener("dblclick", (event) => {
+          if ((event.target as Element).closest?.(".annotationLayer")) event.stopPropagation();
+        }, { capture: true, signal });
+      }
       // Prevent opening another document under the active paper's storage key.
       doc.addEventListener("drop", (event) => {
         if (event.dataTransfer?.files[0]?.type === "application/pdf") {
@@ -79,11 +93,13 @@ export function loadViewer(
       const hash = () => pdf.annotationStorage.serializable.hash;
       const commit = () => app.pdfViewer._layerProperties.annotationEditorUIManager?.endCurrentEditing();
       // Editing an existing comment or undoing the last mark can bypass onSetModified.
-      for (const event of ["editingstateschanged", "annotationeditorparamschanged", "reporttelemetry"]) {
-        app.eventBus.on(event, changed);
-      }
-      for (const event of ["pointerup", "keyup", "focusout", "input"]) {
-        doc.addEventListener(event, changed, { signal });
+      if (changed) {
+        for (const event of ["editingstateschanged", "annotationeditorparamschanged", "reporttelemetry"]) {
+          app.eventBus.on(event, changed);
+        }
+        for (const event of ["pointerup", "keyup", "focusout", "input"]) {
+          doc.addEventListener(event, changed, { signal });
+        }
       }
       resolve({ commit, hash, export: () => hash() ? pdf.saveDocument() : pdf.getData() });
     }

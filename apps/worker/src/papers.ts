@@ -45,6 +45,20 @@ export class Papers {
     `);
   }
 
+  readPublic(path: string) {
+    if (path === "/api/public/papers") {
+      return json(this.sql.exec(`
+        SELECT id, name, updatedAt,
+          changesSize + CASE WHEN mode = 'append' THEN size ELSE 0 END AS size
+        FROM papers ORDER BY updatedAt DESC, id
+      `).toArray());
+    }
+    const route = /^\/api\/public\/papers\/([0-9a-f]{64})$/.exec(path);
+    const paper = route && this.lookup(route[1]);
+    if (!paper) throw new HttpError(404, "not_found");
+    return this.read(paper, "public");
+  }
+
   async handle(request: Request, path: string) {
     if (path === "/api/papers" && request.method === "GET") {
       return json(this.sql.exec(`SELECT ${columns} FROM papers ORDER BY updatedAt DESC`).toArray());
@@ -55,7 +69,7 @@ export class Papers {
     if (request.method === "PUT") return this.write(request, id, !!changes);
     const paper = this.lookup(id);
     if (!paper) throw new HttpError(404, "not_found");
-    if (request.method === "GET") return this.read(paper, !!changes);
+    if (request.method === "GET") return this.read(paper, changes ? "changes" : "original");
     if (!changes && request.method === "DELETE") {
       if (request.headers.get("If-Match") !== String(paper.version)) throw new HttpError(409, "conflict");
       this.sql.exec("DELETE FROM papers WHERE id = ?", id);
@@ -106,30 +120,42 @@ export class Papers {
     return json(result);
   }
 
-  private read(paper: Paper, changes: boolean) {
-    const revision = changes ? paper.version : 0;
-    const length = changes ? paper.changesSize : paper.size;
+  private read(paper: Paper, view: "original" | "changes" | "public") {
+    const parts: { revision: number; length: number }[] = [];
+    if (view === "original" || (view === "public" && paper.mode === "append")) {
+      parts.push({ revision: 0, length: paper.size });
+    }
+    if (view !== "original" && paper.changesSize > 0) {
+      parts.push({ revision: paper.version, length: paper.changesSize });
+    }
     const sql = this.sql;
     let offset = 0;
     // Stream one block per pull. A concurrent update must never splice two revisions.
     const body = new ReadableStream<Uint8Array>({
       pull(controller) {
-        if (offset === length) return controller.close();
+        if (!parts.length) return controller.close();
+        const { revision, length } = parts[0];
         const block = sql.exec<{ data: ArrayBuffer }>(
           "SELECT data FROM blocks WHERE paper = ? AND revision = ? AND position = ?",
           paper.id, revision, offset,
         ).one();
         offset += block.data.byteLength;
+        if (offset === length) {
+          parts.shift();
+          offset = 0;
+        }
         controller.enqueue(new Uint8Array(block.data));
       },
     });
     return new Response(body, {
       headers: {
         ...privateHeaders,
-        "Content-Type": "application/octet-stream",
         "Content-Disposition": "attachment",
-        "X-Paper-Mode": changes ? paper.mode : "full",
-        "X-Paper-Version": String(paper.version),
+        ...(view === "public" ? { "Content-Type": "application/pdf" } : {
+          "Content-Type": "application/octet-stream",
+          "X-Paper-Mode": view === "changes" ? paper.mode : "full",
+          "X-Paper-Version": String(paper.version),
+        }),
       },
     });
   }

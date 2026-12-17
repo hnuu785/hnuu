@@ -17,8 +17,11 @@ export class PaperLibrary extends DurableObject<Env> {
     try {
       if (!this.env.PAPER_PASSWORD) throw new HttpError(503, "not_configured");
       const url = new URL(request.url);
-      checkOrigin(request, url);
       const path = url.pathname.replace(/\/$/, "");
+      const publicRoute = path.startsWith("/api/public/");
+      if (publicRoute && request.method !== "GET") throw new HttpError(405, "method_not_allowed");
+      checkOrigin(request, url);
+      if (publicRoute) return this.papers.readPublic(path);
       if (path === "/api/session") return await this.sessions.handle(request);
       if (!await this.sessions.authorized(request)) throw new HttpError(401, "unauthorized");
       return await this.papers.handle(request, path);

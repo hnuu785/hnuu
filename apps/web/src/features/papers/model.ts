@@ -1,12 +1,13 @@
 export const MAX_BYTES = 32 * 1024 * 1024;
 
-export type Paper = {
+export type PublicPaper = {
   id: string;
   name: string;
   size: number;
-  version: number;
   updatedAt: number;
 };
+
+export type Paper = PublicPaper & { version: number };
 
 export type Session = {
   authenticated: true;

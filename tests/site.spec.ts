@@ -1,15 +1,30 @@
 import { expect, test } from "@playwright/test";
 
-test("로그인하지 않은 방문자는 서재 목록과 파일을 읽을 수 없다", async ({ page, request }) => {
+test("방문자는 공개 서재를 볼 수 있고 편집 기능은 로그인해야 쓸 수 있다", async ({ page, request }) => {
   await page.goto("/paper-read/");
-  await expect(page.getByRole("button", { name: "서재 열기" })).toBeEnabled();
+  await expect(page.getByRole("heading", { level: 1, name: "Paper Read" })).toBeVisible();
+  const login = page.getByRole("button", { name: "편집자 로그인" });
+  await expect(login).toBeEnabled();
+  await expect(page.locator('input[type="password"]')).toBeHidden();
   await expect(page.locator('input[type="file"]')).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /PDF 추가|논문 삭제/ })).toHaveCount(0);
+
+  const list = await request.get("/api/public/papers");
+  expect(list.status()).toBe(200);
+  const entries: unknown = await list.json();
+  // Only report schema validity, never document names or identifiers.
+  expect(Array.isArray(entries) && entries.every(entry =>
+    entry && Object.keys(entry).sort().join(",") === "id,name,size,updatedAt"
+  )).toBe(true);
   const id = "0".repeat(64);
   for (const path of ["/api/papers", `/api/papers/${id}`, `/api/papers/${id}/changes`]) {
     const response = await request.get(path);
     expect(response.status()).toBe(401);
     expect(response.headers()["cache-control"]).toContain("no-store");
   }
+  await login.click();
+  await expect(page.locator('input[type="password"]')).toBeVisible();
+  await expect(page.getByRole("button", { name: "서재 열기" })).toBeEnabled();
 });
 
 test("홈 소개와 메뉴 이동, 새로고침 후의 화면을 확인한다", async ({ page }) => {

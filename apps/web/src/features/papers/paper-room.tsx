@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, BookOpen, Download, Eye, EyeOff, FileText, LockKeyhole, Plus, RefreshCw, Trash2, UploadCloud } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Download, Eye, EyeOff, LockKeyhole, LogOut, Plus, RefreshCw, Trash2, UploadCloud } from "lucide-react";
 import { api, ApiError } from "./api";
 import { openCache, type PaperCache } from "./cache";
 import {
@@ -10,6 +10,7 @@ import {
 } from "./library";
 import type { Session } from "./model";
 import { Reader } from "./reader";
+import { PaperItem, PublicLibrary } from "./public-library";
 import styles from "./paper-room.module.css";
 
 export function PaperRoom() {
@@ -17,6 +18,7 @@ export function PaperRoom() {
   const [busy, setBusy] = useState(true);
   const [problem, setProblem] = useState("");
   const [reveal, setReveal] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
 
   useEffect(() => {
     let stopped = false;
@@ -52,6 +54,7 @@ export function PaperRoom() {
       const store = await openCache(session);
       form.reset();
       setReveal(false);
+      setSigningIn(false);
       setCache(store);
     } catch (error) {
       setProblem(error instanceof ApiError && error.status === 401
@@ -68,11 +71,18 @@ export function PaperRoom() {
     }} />;
   }
 
+  if (!signingIn) {
+    return <PublicLibrary checking={busy} onLogin={() => {
+      setProblem("");
+      setSigningIn(true);
+    }} />;
+  }
+
   return (
     <section className={styles.gate} aria-labelledby="room-title">
       <div className={styles.emblem}><BookOpen size={26} strokeWidth={1.8} /></div>
       <h1 id="room-title">Paper Read</h1>
-      <p>개인 서재를 열려면 비밀번호를 입력해 주세요.</p>
+      <p>논문을 올리거나 편집하려면 비밀번호를 입력해 주세요.</p>
       <form onSubmit={login}>
         <div className={styles.field}>
           <LockKeyhole size={17} />
@@ -86,11 +96,13 @@ export function PaperRoom() {
         {problem && <div role="alert" className={styles.alert}>{problem}</div>}
         <button type="submit" disabled={busy} className={styles.primary}>서재 열기<ArrowRight size={17} /></button>
       </form>
+      <button className={styles.back} disabled={busy} onClick={() => {
+        setSigningIn(false);
+        setReveal(false);
+      }}><ArrowLeft size={15} />읽기 전용으로 돌아가기</button>
     </section>
   );
 }
-
-const date = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "short", day: "numeric" });
 
 function Library({ cache, lock }: { cache: PaperCache; lock: () => void }) {
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -169,9 +181,10 @@ function Library({ cache, lock }: { cache: PaperCache; lock: () => void }) {
         <button type="button" disabled={busy} className={styles.lock} onClick={() => run(async () => {
           await api.logout();
           lock();
-        })}><LockKeyhole size={16} />잠그기</button>
+        })}><LogOut size={16} />로그아웃</button>
         <button type="button" disabled={busy} className={styles.primary} onClick={() => picker.current?.click()}><Plus size={18} />PDF 추가</button>
       </header>
+      <p className={styles.notice}><Eye size={17} />업로드한 PDF와 저장한 형광펜, 주석은 누구나 볼 수 있습니다.</p>
       <input ref={picker} type="file" accept=".pdf,application/pdf" disabled={busy} hidden onChange={(event) => {
         upload(event.currentTarget.files?.[0]);
         event.currentTarget.value = "";
@@ -189,18 +202,11 @@ function Library({ cache, lock }: { cache: PaperCache; lock: () => void }) {
         <ul className={styles.list}>
           {entries.map(({ paper, pending, conflict }) => (
             <li key={paper.id}>
-              <button className={styles.item} disabled={busy} onClick={() => run(async () => {
+              <PaperItem paper={paper} disabled={busy} onOpen={() => run(async () => {
                 setDocument(await openPaper(cache, paper));
               })}>
-                <FileText size={24} strokeWidth={1.65} />
-                <span>
-                  <span className={styles.filename}>{paper.name}</span>
-                  <small>{date.format(paper.updatedAt)}　{paper.size < 1024 ** 2
-                    ? Math.ceil(paper.size / 1024) + " KB" : (paper.size / 1024 ** 2).toFixed(2) + " MB"}
-                    {pending && <span className={styles.warning}>{conflict ? "서버와 버전이 다름" : "기기에 저장됨"}</span>}
-                  </small>
-                </span>
-              </button>
+                {pending && <span className={styles.warning}>{conflict ? "서버와 버전이 다름" : "기기에 저장됨"}</span>}
+              </PaperItem>
               <button className={styles.iconButton} disabled={busy} aria-label="원본 다운로드" title="원본 다운로드"
                 onClick={() => run(async () => download(await originalFor(cache, paper), paper.name))}><Download size={18} /></button>
               <button className={styles.iconButton} disabled={busy} aria-label={conflict ? "기기 사본 지우기" : "논문 삭제"}

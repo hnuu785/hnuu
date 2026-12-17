@@ -1,4 +1,4 @@
-import type { Changes, Paper, Session } from "./model";
+import type { Changes, Paper, PublicPaper, Session } from "./model";
 
 export class ApiError extends Error {
   constructor(readonly status: number) {
@@ -25,6 +25,12 @@ async function request(path: string, init: RequestInit = {}) {
 const paperPath = (id: string) => `/papers/${encodeURIComponent(id)}`;
 
 export const api = {
+  async published(): Promise<PublicPaper[]> {
+    return (await request("/public/papers", { credentials: "omit" })).json();
+  },
+  async publishedFile(id: string): Promise<Blob> {
+    return (await request(`/public${paperPath(id)}`, { credentials: "omit" })).blob();
+  },
   async session(): Promise<Session | null> {
     const response = await request("/session");
     const data: Session | { authenticated: false } = await response.json();

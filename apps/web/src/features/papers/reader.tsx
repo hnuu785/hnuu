@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, CheckCheck, CloudOff, Download, LoaderCircle, Save } from "lucide-react";
+import { ArrowLeft, CheckCheck, CloudOff, Download, Eye, LoaderCircle, Save } from "lucide-react";
 import { autosave, type SaveState } from "./autosave";
 import type { PaperCache } from "./cache";
 import { download, pdfBlob, type DocumentFile } from "./library";
@@ -14,9 +14,13 @@ const statusLabel = {
   failed: "저장 실패",
 };
 
-type Props = { file: DocumentFile; cache: PaperCache; onClose: () => void };
+type Props = { onClose: () => void } & (
+  | { readOnly: true; file: { name: string; pdf: Blob }; cache?: never }
+  | { readOnly?: false; file: DocumentFile; cache: PaperCache }
+);
 
-export function Reader({ file, cache, onClose }: Props) {
+export function Reader({ file, cache, readOnly, onClose }: Props) {
+  const filename = readOnly ? file.name : file.paper.name;
   const dialog = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const viewer = useRef<Viewer | null>(null);
@@ -36,10 +40,11 @@ export function Reader({ file, cache, onClose }: Props) {
       setState(next);
       setIssue(message);
     };
-    const pdf = pdfBlob(file.original, file.changes);
-    loadViewer(frame.current!, pdf, file.paper.name, signal, () => saves.current?.schedule())
+    const pdf = readOnly ? file.pdf : pdfBlob(file.original, file.changes);
+    const changed = readOnly ? undefined : () => saves.current?.schedule();
+    loadViewer(frame.current!, pdf, filename, signal, changed)
       .then((app) => {
-        if (signal.aborted) return;
+        if (signal.aborted || readOnly) return;
         viewer.current = app;
         saves.current = autosave(app, file, cache, update, signal);
       })
@@ -52,9 +57,13 @@ export function Reader({ file, cache, onClose }: Props) {
       saves.current = null;
       viewer.current = null;
     };
-  }, [file, cache]);
+  }, [file, cache, readOnly, filename]);
 
   async function act(action: "close" | "save" | "download") {
+    if (readOnly) {
+      if (action === "close") onClose();
+      return;
+    }
     setBusy(true);
     try {
       const safe = await saves.current?.flush(true);
@@ -72,14 +81,15 @@ export function Reader({ file, cache, onClose }: Props) {
 
   const disabled = busy || state === "loading";
   return (
-    <dialog ref={dialog} aria-label={file.paper.name} className={styles.reader}
+    <dialog ref={dialog} aria-label={filename} className={styles.reader}
       onCancel={(event) => { event.preventDefault(); if (!busy) void act("close"); }}>
       <header className={styles.bar}>
         <button type="button" onClick={() => act("close")} disabled={busy} aria-label="서재로 돌아가기">
           <ArrowLeft size={18} /><span>서재</span>
         </button>
-        <div className={styles.title} title={file.paper.name}>{file.paper.name}</div>
-        {!broken && <>
+        <div className={styles.title} title={filename}>{filename}</div>
+        {readOnly && <div className={styles.state}><Eye size={16} />읽기 전용</div>}
+        {!readOnly && !broken && <>
           <div role="status" className={styles.state} aria-label={statusLabel[state]} title={statusLabel[state]}>
             {state === "saved" ? <CheckCheck size={17} /> : disabled || state === "saving"
               ? <LoaderCircle size={16} className={styles.spin} /> : <CloudOff size={17} />}
