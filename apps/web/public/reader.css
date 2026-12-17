@@ -1,0 +1,24 @@
+/* The library owns document changes. The native tools keep their keyboard shortcuts. */
+#secondaryOpenFile,
+#fileInput {
+  display: none !important;
+}
+
+@media (max-width: 560px) {
+  #toolbarViewer .verticalToolbarSeparator,
+  #editorStamp,
+  #previous,
+  #next {
+    display: none !important;
+  }
+  #toolbarViewer {
+    gap: 0;
+  }
+  #toolbarViewer .toolbarButton {
+    min-width: 26px;
+    margin-inline: 0;
+  }
+  #toolbarViewer #pageNumber {
+    width: 34px;
+  }
+}

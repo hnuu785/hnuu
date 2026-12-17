@@ -1,0 +1,114 @@
+.gate, .library {
+  --ink: #153757;
+  --muted: #526a83;
+  --edge: #d5e2ec;
+  color: var(--ink);
+  background: rgb(252 254 255 / 94%);
+  border: 1px solid rgb(255 255 255 / 75%);
+  border-radius: 24px;
+  box-shadow: 0 14px 50px rgb(17 63 103 / 10%);
+  font-family: "Pretendard Variable", system-ui, sans-serif;
+  backdrop-filter: blur(12px);
+}
+.gate {
+  text-align: center;
+  padding: clamp(1.35rem, 3.3vw, 2.2rem);
+  width: min(100%, 25rem);
+}
+.gate h1, .library h1 {
+  font: 600 clamp(1.75rem, 4.5vw, 2.25rem)/1.15 "Nunito Variable", sans-serif;
+  letter-spacing: -0.05em;
+  margin: 0;
+}
+.gate p { margin: 0.8rem 0 1.65rem; font-size: 0.93rem; color: var(--muted); line-height: 1.5; }
+.emblem {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 18px;
+  margin: 0 auto 1.1rem;
+  color: #255d92;
+  background: #deeffe;
+}
+.gate button, .library button {
+  cursor: pointer;
+  font: inherit;
+  letter-spacing: -0.02em;
+  line-height: 1.45;
+  border: 0;
+  border-radius: 11px;
+  background: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  color: inherit;
+  min-height: 44px;
+  padding: 0 0.8rem;
+  font-size: 0.94rem;
+}
+.gate button:focus-visible, .library button:focus-visible { outline: 2px solid #3973af; outline-offset: 2px; }
+.gate button:disabled, .library button:disabled { opacity: 0.6; cursor: wait; }
+.field {
+  color: var(--muted);
+  padding-left: 1rem;
+  border: 1px solid #c5d7e6;
+  display: flex;
+  align-items: center;
+  border-radius: 12px;
+  background: white;
+}
+.field:focus-within { border-color: #2d70b1; box-shadow: 0 0 0 3px #c3e3ff; }
+.field input { flex: 1; width: 0; font: inherit; outline: none; color: var(--ink); padding: 0.93rem 0.7rem; border: 0; background: none; }
+.gate .primary, .library .primary { background: #153e69; color: white; padding-inline: 1.1rem; font-weight: 500; }
+.gate .primary { width: 100%; margin-top: 0.8rem; min-height: 49px; }
+.gate .primary:hover, .library .primary:hover { background: #215b96; }
+.gate .iconButton, .library .iconButton { color: var(--muted); flex-shrink: 0; width: 42px; padding: 0; }
+.iconButton:hover, .lock:hover, .item:hover { background: #e4f1fc; }
+.alert, .progress { color: #a4362b; font-size: 0.88rem; padding: 0.8rem 0; line-height: 1.5; }
+.progress { color: var(--muted); }
+.library {
+  width: min(100%, 54rem);
+  padding: clamp(1rem, 3.3vw, 2rem);
+  min-width: 0;
+}
+:global(body):has(.library) { grid-template-rows: auto 1fr 22svh; }
+:global(body):has(.library) main { grid-template-columns: minmax(0, 1fr); }
+.tools { display: flex; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.4rem; }
+.tools h1 { margin-right: auto; }
+.library .drop {
+  flex-direction: column;
+  gap: 0.55rem;
+  background: #edf7ff;
+  width: 100%;
+  padding: 2.5rem 1rem;
+  border: 1px dashed #90b5d7;
+  border-radius: 16px;
+  font-size: 1rem;
+}
+.library .drop:hover, .library .drop[data-drag="true"] { background: #ddefff; border-color: #2367a2; }
+.drop .emblem { margin-bottom: 0.3rem; }
+.list { margin: 0; padding: 0; list-style: none; max-height: 53svh; overflow: auto; }
+.list li { display: flex; align-items: center; padding-block: 0.45rem; border-top: 1px solid var(--edge); }
+.library .item { padding: 0.8rem 0.6rem; flex: 1; min-width: 0; justify-content: flex-start; text-align: left; gap: 1rem; }
+.item > svg { color: #3272ad; flex-shrink: 0; }
+.item > span { min-width: 0; }
+.filename { display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-size: 1rem; font-weight: 500; }
+.library small { display: block; color: var(--muted); font-size: 0.82rem; margin-top: 0.2rem; }
+.warning { margin-left: 0.8em; color: #99530b; }
+@media (max-width: 530px) {
+  .tools h1 { width: 100%; padding: 0.3rem 0 0.5rem; }
+  .tools .primary { margin-left: auto; padding-inline: 0.85rem; }
+  .library .item { padding-inline: 0; gap: 0.4rem; }
+  .item > svg { display: none; }
+  .library .iconButton { width: 38px; }
+  .library .drop { padding: 1.5rem 1rem; }
+  .library .drop span { display: grid; }
+}
+@media (max-height: 660px) {
+  :global(body):has(.gate), :global(body):has(.library) { grid-template-rows: auto 1fr 10svh; }
+  .gate { padding-block: 1rem; }
+  .gate .emblem { display: none; }
+  .gate p { margin-block: 0.5rem 1rem; }
+}

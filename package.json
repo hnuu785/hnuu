@@ -9,19 +9,25 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "dev": "npm run dev --workspace=@hnuu/web",
+    "predev": "node scripts/setup-password.mjs",
+    "dev": "concurrently -k -n api,web \"npm run dev:api\" \"npm run dev --workspace=@hnuu/web\"",
+    "dev:api": "wrangler dev --local --ip 127.0.0.1 --port 8787 --assets apps/web/public",
     "build": "npm run build --workspace=@hnuu/web",
     "lint": "eslint .",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit",
     "test": "playwright test",
+    "prepreview": "node scripts/setup-password.mjs",
     "preview": "wrangler dev --local",
     "deploy": "npm run build && wrangler deploy"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261207.1",
     "@playwright/test": "^1.57.0",
     "@types/node": "^22.20.0",
+    "concurrently": "^9.2.5",
     "eslint": "^9.39.5",
     "eslint-config-next": "16.5.3",
+    "fflate": "^0.8.4",
     "typescript": "~5.9.3",
     "wrangler": "4.172.1"
   }

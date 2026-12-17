@@ -6,5 +6,5 @@ export default defineConfig([
   ...next,
   ...typescript,
   { settings: { next: { rootDir: "apps/web/" } } },
-  globalIgnores(["**/.next/**", "**/out/**", "**/next-env.d.ts", "**/.wrangler/**", "test-results/**", "playwright-report/**"]),
+  globalIgnores(["**/.next/**", "**/out/**", "**/next-env.d.ts", "**/.wrangler/**", "**/public/pdfjs/**", "tmp/**", "test-results/**", "playwright-report/**"]),
 ]);

@@ -1,8 +1,8 @@
-import { EmptyState } from "@hnuu/ui/empty-state";
 import { pages } from "@/content/site";
+import { PaperRoom } from "@/features/papers/paper-room";
 
-export const metadata = { title: pages.paperRead.title };
+export const metadata = { title: pages.paperRead.title, robots: { index: false } };
 
 export default function PaperRead() {
-  return <EmptyState title={pages.paperRead.title} message={pages.paperRead.message} />;
+  return <PaperRoom />;
 }

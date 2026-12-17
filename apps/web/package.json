@@ -3,13 +3,16 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "predev": "node ../../scripts/prepare-pdfjs.mjs",
+    "dev": "next dev --hostname 127.0.0.1 --port 3000",
+    "prebuild": "node ../../scripts/prepare-pdfjs.mjs",
     "build": "next build",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@fontsource-variable/nunito": "^5.2.0",
     "@hnuu/ui": "*",
+    "lucide-react": "^1.94.0",
     "next": "16.5.3",
     "pretendard": "^1.3.9",
     "react": "19.3.1",

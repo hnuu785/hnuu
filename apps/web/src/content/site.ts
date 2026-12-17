@@ -14,6 +14,5 @@ export const pages = {
   paperRead: {
     title: "Paper Read",
     href: "/paper-read/",
-    message: "아직 기록한 논문이 없습니다.",
   },
 } as const;

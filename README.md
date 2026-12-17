@@ -12,7 +12,20 @@ npm ci
 npm run dev
 ```
 
-[로컬 홈](http://localhost:3000)에서 확인합니다. nvm을 사용하지 않으면 `.nvmrc`에 적힌 Node.js 22.22.3을 사용하면 됩니다.
+[로컬 홈](http://127.0.0.1:3000)에서 확인합니다. nvm을 사용하지 않으면 `.nvmrc`에 적힌 Node.js 22.22.3을 사용하면 됩니다. 처음 실행할 때 [Mozilla PDF.js](https://mozilla.github.io/pdf.js/getting_started/) 뷰어를 내려받아 SHA-256으로 검증하므로 인터넷 연결이 필요합니다. Next.js는 3000번, 로컬 Wrangler는 8787번 포트를 씁니다.
+
+## Paper Read(논문 읽기)
+
+[배포된 서재](https://hnuu.qksksk785.workers.dev/paper-read/)와 [로컬 개발용 서재](http://127.0.0.1:3000/paper-read/)는 저장 공간이 분리되어 있습니다. 여러 기기에서 같은 논문을 읽으려면 배포된 서재를 사용하세요.
+
+1. 비밀번호를 입력하고 서재 열기를 누릅니다. 로컬 초기 비밀번호는 최초 실행 시 루트의 `.dev.vars` 파일에 생성됩니다. `PAPER_PASSWORD=` 뒤의 값만 사용합니다.
+2. PDF 추가를 누르거나 파일을 서재에 끌어다 놓습니다. 한 번에 한 파일씩, 파일당 최대 32 MiB를 지원합니다. 같은 원본을 다시 올리면 기존 논문을 엽니다.
+3. 문장을 드래그해 선택하거나 복사합니다. 형광펜을 켜고 드래그하면 강조됩니다. 강조 영역의 말풍선을 눌러 주석을 작성하고 주석 창의 저장 버튼을 누릅니다. 이미지로만 된 스캔본에는 OCR(광학 문자 인식)을 적용하지 않습니다.
+4. 편집을 마치면 자동 저장됩니다. 상단의 저장 버튼으로 즉시 저장할 수도 있습니다. 이 기기와 서버에 저장됨 표시를 확인한 후 닫으세요. 서재에서 원본을, 읽기 화면에서 주석 포함 PDF를 내려받을 수 있습니다.
+5. 읽는 도중 연결이 끊기면 브라우저의 IndexedDB(로컬 저장소)에 수정본이 남습니다. 문서를 열어 둔 채 다시 연결하거나, 같은 브라우저에서 저장 대기 중인 논문을 다시 열어 동기화하세요. 로그인과 최초 접속에는 연결이 필요합니다. 브라우저 데이터를 지우면 미전송 수정본을 잃을 수 있습니다.
+6. 다른 기기의 수정과 충돌하면 서버 사본을 덮어쓰지 않습니다. 이 기기의 주석 포함 PDF를 내려받고 서재에서 기기 사본 지우기를 선택해 서버 버전을 가져오세요.
+
+공용 기기에서는 작업을 마친 뒤 잠그기를 누르세요. 로그인 세션은 최대 7일간 유지됩니다. 브라우저에는 문서와 주석을 암호화해 저장합니다. 서버에서는 인증된 요청만 파일을 읽고 변경할 수 있습니다. 서버 관리자가 읽을 수 없는 종단 간 암호화 방식은 사용하지 않습니다.
 
 ## 어디를 고치면 되나요?
 
@@ -21,7 +34,8 @@ npm run dev
 | 이름, 인사말, 한 줄 소개, 메뉴와 안내 문구 | [site.ts](apps/web/src/content/site.ts) |
 | 홈 제목과 소개 배치 | [page.tsx](apps/web/src/app/page.tsx), [page.module.css](apps/web/src/app/page.module.css) |
 | 글 목록 | [archive/page.tsx](apps/web/src/app/archive/page.tsx) |
-| 논문 기록 | [paper-read/page.tsx](apps/web/src/app/paper-read/page.tsx) |
+| 서재와 뷰어, 기기 저장 및 동기화 | [papers](apps/web/src/features/papers) |
+| 비밀번호 인증, 파일과 주석 저장 | [worker](apps/worker/src) |
 | 메뉴 연결과 현재 위치 표시 | [site-header.tsx](apps/web/src/components/site-header.tsx) |
 | 가로 및 세로 화면용 배경 | [images](apps/web/public/images), [삽화 제작 기록](docs/illustrations.md) |
 | Cloudflare 배포 대상과 주소 처리 | [wrangler.jsonc](wrangler.jsonc) |
@@ -29,8 +43,9 @@ npm run dev
 [Turborepo의 저장소 구조](https://turborepo.dev/docs/crafting-your-repository/structuring-a-repository)를 참고해 npm workspaces(워크스페이스)로 앱과 공통 UI(사용자 인터페이스)를 분리합니다. 루트의 `package-lock.json` 하나로 의존성 버전을 관리합니다.
 
 - `apps/web`은 경로, 콘텐츠, 페이지 구성과 Next.js 설정을 관리합니다.
+- `apps/worker`는 같은 도메인의 `/api/*` 요청을 받아 인증과 버전 검사를 수행합니다. Cloudflare Durable Object(영속 객체)의 SQLite에 원본과 주석 변경분을 분리해 보관합니다.
 - `packages/ui`는 탐색 메뉴와 빈 목록처럼 여러 페이지에서 쓰는 요소를 제공합니다. 앱의 문구나 경로를 직접 참조하지 않습니다. 앱에서는 `@hnuu/ui/navigation`처럼 패키지에서 공개한 경로로 가져옵니다.
-- `tests`는 데스크톱과 모바일에서 이미지 로딩, 메뉴 전환, 새로고침과 가로 넘침을 검사합니다.
+- `tests`는 반응형 화면과 메뉴, 로그인 전 접근 제한을 검사합니다. 로컬 데스크톱에서는 테스트 논문을 만들어 텍스트 선택, 주석 저장, 연결 복구, 다운로드와 다른 브라우저에서의 복원도 확인합니다.
 
 ## 검사와 배포
 
@@ -45,6 +60,8 @@ npm run dev
 
 Chrome이 없는 환경에서는 `npx playwright install chromium`을 한 번 실행하고 `PLAYWRIGHT_CHANNEL=chromium npm test`를 사용합니다. 공개 사이트는 `BASE_URL=https://hnuu.qksksk785.workers.dev npm test`로 검사합니다.
 
-[Next.js static export(정적 내보내기)](https://nextjs.org/docs/app/guides/static-exports)를 사용합니다. [Cloudflare Workers Static Assets(정적 파일 호스팅)](https://developers.cloudflare.com/workers/static-assets/get-started/)에 `apps/web/out`만 업로드합니다. 파일을 수정해도 `npm run deploy`를 실행하기 전까지 공개 사이트는 그대로 유지됩니다.
+[Next.js static export(정적 내보내기)](https://nextjs.org/docs/app/guides/static-exports) 결과인 `apps/web/out`과 Worker 코드를 함께 배포합니다. GitHub에 올린 변경 사항은 `npm run deploy`를 실행하면 사이트에 반영됩니다.
 
 새 환경에서 처음 배포할 때는 `npx wrangler login`으로 로그인하고 `npx wrangler whoami`로 계정을 확인하세요. 배포 대상은 `hnuu`입니다.
+
+기존 서비스에 `npm run deploy`를 실행하면 Cloudflare에 설정한 비밀번호를 유지합니다. 새 Worker를 처음 설정할 때만 `npx wrangler secret put PAPER_PASSWORD`로 강한 비밀번호를 등록합니다. 비밀번호를 바꾸면 기존 로그인과 이전 로컬 사본의 암호화 키가 무효화됩니다. 먼저 대기 중인 변경을 동기화하거나 파일로 내려받으세요. `.dev.vars`, `.wrangler`, 논문 파일은 Git에 올리지 마세요.

@@ -18,7 +18,7 @@ export default defineConfig({
   webServer: process.env.BASE_URL
     ? undefined
     : {
-        command: "npm run dev --workspace=@hnuu/web -- --hostname 127.0.0.1 --port 3000",
+        command: "npm run dev",
         url: localURL,
         reuseExistingServer: !process.env.CI,
       },
