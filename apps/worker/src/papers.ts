@@ -1,8 +1,11 @@
 import { remainingBytes } from "../../../packages/papers/limits";
+import { Folders } from "./folders";
 import { hex, HttpError, json, privateHeaders } from "./http";
 
 const blockSize = 512 * 1024;
 const columns = "id, name, size, updatedAt, version";
+const publicColumns = "id, name, updatedAt, changesSize + CASE WHEN mode = 'append' THEN size ELSE 0 END AS size";
+const withLocations = "FROM papers LEFT JOIN paper_locations ON paper_locations.paper = papers.id";
 type Paper = {
   id: string;
   name: string;
@@ -28,6 +31,7 @@ function paperName(request: Request) {
 
 export class Papers {
   private sql: SqlStorage;
+  private folders: Folders;
 
   constructor(private storage: DurableObjectStorage) {
     this.sql = storage.sql;
@@ -49,15 +53,20 @@ export class Papers {
       -- A cold start cannot have any uploads still in progress.
       DELETE FROM upload_blocks;
     `);
+    this.folders = new Folders(storage);
+  }
+
+  private library(fields: string) {
+    return json(this.storage.transactionSync(() => ({
+      folders: this.folders.list(),
+      papers: this.sql.exec(`SELECT ${fields}, folderId ${withLocations} ORDER BY updatedAt DESC, id`).toArray(),
+    })));
   }
 
   readPublic(path: string) {
+    if (path === "/api/public/library") return this.library(publicColumns);
     if (path === "/api/public/papers") {
-      return json(this.sql.exec(`
-        SELECT id, name, updatedAt,
-          changesSize + CASE WHEN mode = 'append' THEN size ELSE 0 END AS size
-        FROM papers ORDER BY updatedAt DESC, id
-      `).toArray());
+      return json(this.sql.exec(`SELECT ${publicColumns} FROM papers ORDER BY updatedAt DESC, id`).toArray());
     }
     const route = /^\/api\/public\/papers\/([0-9a-f]{64})$/.exec(path);
     const paper = route && this.lookup(route[1]);
@@ -66,6 +75,8 @@ export class Papers {
   }
 
   async handle(request: Request, path: string) {
+    if (path === "/api/library" && request.method === "GET") return this.library(columns);
+    if (path.startsWith("/api/folders")) return this.folders.handle(request, path);
     if (path === "/api/papers" && request.method === "GET") {
       return json(this.sql.exec(`SELECT ${columns} FROM papers ORDER BY updatedAt DESC`).toArray());
     }
@@ -73,6 +84,7 @@ export class Papers {
     if (!route) throw new HttpError(404, "not_found");
     const [, id, changes] = route;
     if (request.method === "PUT") return this.write(request, id, !!changes);
+    if (!changes && request.method === "PATCH") return this.folders.movePaper(request, id);
     const paper = this.lookup(id);
     if (!paper) throw new HttpError(404, "not_found");
     if (request.method === "GET") return this.read(paper, changes ? "changes" : "original");
@@ -143,6 +155,7 @@ export class Papers {
         if (!paper) {
           this.sql.exec("INSERT INTO papers (id, name, size, updatedAt) VALUES (?, ?, ?, ?)",
             id, name, size, Date.now());
+          this.folders.placeUpload(id, request.headers.get("X-Paper-Folder"));
         } else {
           this.sql.exec("DELETE FROM blocks WHERE paper = ? AND revision > 0", id);
           this.sql.exec("UPDATE papers SET version = ?, mode = ?, changesSize = ?, updatedAt = ? WHERE id = ?",
@@ -150,7 +163,7 @@ export class Papers {
         }
         this.sql.exec(`INSERT INTO blocks (paper, revision, position, data)
           SELECT ?, ?, position, data FROM upload_blocks WHERE upload = ?`, id, revision, upload);
-        return this.sql.exec(`SELECT ${columns} FROM papers WHERE id = ?`, id).one();
+        return this.sql.exec(`SELECT ${columns}, folderId ${withLocations} WHERE id = ?`, id).one();
       }));
     } finally {
       this.sql.exec("DELETE FROM upload_blocks WHERE upload = ?", upload);

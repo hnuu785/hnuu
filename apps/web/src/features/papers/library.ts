@@ -1,6 +1,6 @@
 import { api, ApiError } from "./api";
 import type { PaperCache } from "./cache";
-import { MAX_BYTES, MAX_PDF_MIB, remainingBytes, type Changes, type Draft, type Paper } from "./model";
+import { MAX_BYTES, MAX_PDF_MIB, remainingBytes, type Changes, type Draft, type FolderId, type FolderLayout, type Paper } from "./model";
 
 export type Entry = { paper: Paper; pending: boolean; conflict: boolean };
 export type DocumentFile = {
@@ -43,24 +43,41 @@ export async function listEntries(cache: PaperCache) {
   const drafts = await cache.listDrafts();
   let offline = false;
   let papers: Paper[];
+  let layout: FolderLayout;
   try {
-    papers = await api.list();
+    const listing = await api.list();
+    papers = listing.papers;
+    layout = {
+      folders: listing.folders,
+      locations: Object.fromEntries(papers.map(paper => [paper.id, paper.folderId])),
+    };
   } catch (error) {
     if (error instanceof ApiError) throw error;
     offline = true;
     papers = await cache.listSaved();
+    const cached = await cache.getLayout();
+    if (cached) papers = papers.filter(paper => Object.hasOwn(cached.locations, paper.id));
+    layout = cached ?? { folders: [], locations: {} };
+  }
+  if (!offline) await cache.putLayout(layout).catch(() => undefined);
+  const folderIds = new Set(layout.folders.map(folder => folder.id));
+  function location(paper: Paper) {
+    const id = Object.hasOwn(layout.locations, paper.id) ? layout.locations[paper.id] : paper.folderId;
+    return id && folderIds.has(id) ? id : null;
   }
   const rows = new Map<string, Entry>();
-  for (const paper of papers) rows.set(paper.id, { paper, pending: false, conflict: false });
+  for (const paper of papers) {
+    rows.set(paper.id, { paper: { ...paper, folderId: location(paper) }, pending: false, conflict: false });
+  }
   for (const { paper, at } of drafts) {
     const remote = rows.get(paper.id);
     rows.set(paper.id, {
-      paper: { ...paper, updatedAt: at },
+      paper: { ...paper, folderId: location(paper), updatedAt: at },
       pending: true,
       conflict: !offline && (remote?.paper.version ?? 0) !== paper.version,
     });
   }
-  return { offline, entries: [...rows.values()].sort((a, b) => b.paper.updatedAt - a.paper.updatedAt) };
+  return { offline, folders: layout.folders, entries: [...rows.values()].sort((a, b) => b.paper.updatedAt - a.paper.updatedAt) };
 }
 
 export async function originalFor(cache: PaperCache, paper: Paper) {
@@ -92,13 +109,13 @@ export async function openPaper(cache: PaperCache, paper: Paper): Promise<Docume
   return { original, paper: latest, changes, pending: false };
 }
 
-export async function identify(file: File): Promise<Paper> {
+export async function identify(file: File, folderId: FolderId): Promise<Paper> {
   if (file.size > MAX_BYTES) throw new ApiError(413);
   if (!(await file.slice(0, 1024).text()).includes("%PDF-")) throw new ApiError(400);
   const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
   const id = Array.from(new Uint8Array(digest), (v) => v.toString(16).padStart(2, "0")).join("");
   const name = file.name.replace(/[/\\]/g, "_");
-  return { id, name, size: file.size, version: 0, updatedAt: Date.now() };
+  return { id, name, folderId, size: file.size, version: 0, updatedAt: Date.now() };
 }
 
 export async function addPaper(cache: PaperCache, paper: Paper, original: File): Promise<DocumentFile> {

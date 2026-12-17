@@ -1,8 +1,15 @@
 export { MAX_BYTES, MAX_PDF_MIB, remainingBytes } from "../../../../../packages/papers/limits";
 
+export type FolderId = string | null;
+export type Folder = { id: string; name: string; parentId: FolderId };
+export type Listing<T> = { folders: Folder[]; papers: T[] };
+export type FolderSnapshot = Listing<Pick<Paper, "id" | "folderId" | "version">>;
+export type FolderLayout = { folders: Folder[]; locations: Record<string, FolderId> };
+
 export type PublicPaper = {
   id: string;
   name: string;
+  folderId: FolderId;
   size: number;
   updatedAt: number;
 };

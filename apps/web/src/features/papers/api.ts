@@ -1,7 +1,7 @@
-import type { Changes, Paper, PublicPaper, Session } from "./model";
+import type { Changes, Folder, FolderId, FolderSnapshot, Listing, Paper, PublicPaper, Session } from "./model";
 
 export class ApiError extends Error {
-  constructor(readonly status: number) {
+  constructor(readonly status: number, readonly code?: string) {
     super(`Paper Read 요청 실패 (HTTP ${status})`);
     this.name = "ApiError";
   }
@@ -18,15 +18,25 @@ async function request(path: string, init: RequestInit = {}) {
     cache: "no-store",
     signal: AbortSignal.timeout(path.includes("/papers/") ? 5 * 60_000 : 60_000),
   });
-  if (!response.ok) throw new ApiError(response.status);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(response.status, body?.error);
+  }
   return response;
 }
 
 const paperPath = (id: string) => `/papers/${encodeURIComponent(id)}`;
+const folderPath = (id: string) => `/folders/${encodeURIComponent(id)}`;
+
+function mutate(path: string, method: "POST" | "PATCH" | "DELETE", body: unknown) {
+  return request(path, {
+    method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+}
 
 export const api = {
-  async published(): Promise<PublicPaper[]> {
-    return (await request("/public/papers", { credentials: "omit" })).json();
+  async published(): Promise<Listing<PublicPaper>> {
+    return (await request("/public/library", { credentials: "omit" })).json();
   },
   async publishedFile(id: string): Promise<Blob> {
     return (await request(`/public${paperPath(id)}`, { credentials: "omit" })).blob();
@@ -47,8 +57,21 @@ export const api = {
   async logout(): Promise<void> {
     await request("/session", { method: "DELETE" });
   },
-  async list(): Promise<Paper[]> {
-    return (await request("/papers")).json();
+  async list(): Promise<Listing<Paper>> {
+    return (await request("/library")).json();
+  },
+  async createFolder(name: string, parentId: FolderId): Promise<Folder> {
+    return (await mutate("/folders", "POST", { name, parentId })).json();
+  },
+  async renameFolder(id: string, name: string) {
+    await mutate(folderPath(id), "PATCH", { name });
+  },
+  async move(item: Folder | PublicPaper, destination: FolderId) {
+    if ("parentId" in item) await mutate(folderPath(item.id), "PATCH", { parentId: destination });
+    else await mutate(paperPath(item.id), "PATCH", { folderId: destination });
+  },
+  async removeFolder(id: string, snapshot: FolderSnapshot) {
+    await mutate(folderPath(id), "DELETE", { confirm: true, ...snapshot });
   },
   async original(id: string): Promise<Blob> {
     return (await request(paperPath(id))).blob();
@@ -68,6 +91,7 @@ export const api = {
       headers: {
         "Content-Type": "application/pdf",
         "X-Paper-Name": encodeURIComponent(paper.name),
+        ...(paper.folderId && { "X-Paper-Folder": paper.folderId }),
         "If-Match": "0",
       },
       body: bytes,

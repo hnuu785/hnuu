@@ -152,3 +152,114 @@
     -webkit-line-clamp: 2;
   }
 }
+
+.shelfBar, .path, .path > span, .controls {
+  display: flex;
+  align-items: center;
+}
+.shelfBar { justify-content: space-between; gap: 0.7rem; margin: 0.4rem 0 0.8rem; }
+.controls { gap: 0.5rem; flex-shrink: 0; }
+.controls .newFolder { border: 1px solid #bed3e5; background: #f7fbff; padding-inline: 1rem; }
+.controls .newFolder:hover { background: #e4f1fc; }
+.path { flex-wrap: wrap; gap: 0.2rem; min-width: 0; font-size: 0.94rem; }
+.path > span { gap: 0.35rem; min-height: 38px; max-width: 100%; }
+.path button { min-height: 38px; padding: 0 0.35rem; color: var(--muted); }
+.path .up { width: 36px; background: #e9f3fc; color: #255d92; }
+.path button:hover { background: #dfedfa; }
+.path [aria-current] { font-weight: 550; }
+.crumb svg { flex-shrink: 0; color: #7f96a9; }
+.crumb button, .crumb span {
+  display: block;
+  white-space: nowrap;
+  max-width: min(12rem, 45vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.library .folderIcon { display: block; color: #b67b21; fill: #ffdf96; }
+.list [draggable="true"] .item { cursor: grab; }
+.library [data-over="true"] { background: #d9eeff; box-shadow: inset 0 0 0 2px #4182b9; border-radius: 10px; }
+.list li:has(.folderIcon) { padding-block: 0.27rem; }
+.list .iconButton:last-child:hover { color: #a9352a; background: #fff1ee; }
+.library button:disabled { cursor: not-allowed; }
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: -1.35rem;
+  transform: translateX(-50%);
+  font-size: 0.88rem;
+  color: white;
+  box-shadow: 0 6px 24px rgb(17 47 77 / 16%);
+  background: #153e69;
+  padding: 0.75rem 1.2rem;
+  border-radius: 12px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.library { position: relative; }
+.dialog {
+  width: min(25rem, calc(100% - 2rem));
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  padding: 1.2rem 1.5rem 1.5rem;
+  color: var(--ink);
+  border: none;
+  border-radius: 20px;
+  box-shadow: 0 18px 70px rgb(0 27 50 / 20%);
+  overflow-wrap: anywhere;
+}
+.dialog::backdrop { background: rgb(9 35 59 / 34%); }
+.dialog h2 { font-size: 1.2rem; font-weight: 600; margin: 0; }
+.dialog header, .dialog footer { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+.dialog header { margin: 0 -0.55rem 0.7rem 0; }
+.dialog p { margin: 0.6rem 0; line-height: 1.5; font-size: 0.98rem; }
+.dialog .subject { background: #edf5fc; border-radius: 9px; padding: 0.65rem 0.8rem; font-size: 0.92rem; }
+.dialog .caution { color: #9f382b; font-size: 0.9rem; }
+.dialog footer { margin-top: 1.3rem; justify-content: flex-end; }
+.dialog .danger { background: #b13c2e; padding-inline: 1.1rem; color: white; }
+.dialog .danger:hover { background: #962e22; }
+.nameField { display: grid; gap: 0.5rem; color: var(--muted); font-size: 0.91rem; }
+.nameField input {
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+  width: 100%;
+  min-width: 0;
+  border-radius: 10px;
+  padding: 0.75rem;
+  border: 1px solid #aac3d8;
+  outline-color: #3973af;
+}
+.destinations { max-height: min(42dvh, 20rem); overflow-y: auto; }
+.destinations label {
+  font-size: 0.94rem;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 46px;
+  border-radius: 10px;
+  padding: 0.5rem 0.75rem;
+  cursor: pointer;
+}
+.destinations label:hover { background: #eff6fc; }
+.destinations label:has(:checked) { background: #dcefff; }
+.destinations label:has(:disabled) { color: var(--muted); cursor: default; }
+.destinations input, .destinations svg { flex-shrink: 0; }
+.destinations input { accent-color: #1d538a; margin: 0; width: 16px; height: 16px; }
+.destinations small { margin: 0 0 0 auto; white-space: nowrap; }
+@media (max-width: 650px) {
+  .shelfBar { flex-wrap: wrap; }
+  .controls { margin-left: auto; }
+  .controls button, .controls .primary { padding-inline: 0.65rem; font-size: 0.88rem; }
+  .path { gap: 0.12rem; }
+}
+@media (max-width: 530px) {
+  .tools h1 { width: auto; padding: 0; font-size: clamp(1.45rem, 7vw, 1.75rem); }
+  .tools { gap: 0.1rem; margin-bottom: 0.6rem; }
+  .tools .lock { padding-inline: 0.2rem; font-size: 0.84rem; }
+  .library .folderIcon { width: 19px; }
+  .notice { font-size: 0.82rem; margin-bottom: 0.7rem; }
+  .filename { font-size: 0.94rem; }
+  .list small { font-size: 0.74rem; line-height: 1.5; }
+  .library .list .iconButton { width: 36px; }
+  .dialog { padding: 0.9rem 1rem 1rem; }
+}

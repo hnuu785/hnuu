@@ -7,17 +7,20 @@ test("방문자는 공개 서재를 볼 수 있고 편집 기능은 로그인해
   await expect(login).toBeEnabled();
   await expect(page.locator('input[type="password"]')).toBeHidden();
   await expect(page.locator('input[type="file"]')).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /PDF 추가|논문 삭제/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /PDF 추가|논문 삭제|새 폴더|폴더 삭제|폴더 이동|논문 이동/ })).toHaveCount(0);
 
-  const list = await request.get("/api/public/papers");
+  const list = await request.get("/api/public/library");
   expect(list.status()).toBe(200);
-  const entries: unknown = await list.json();
+  const { folders, papers } = await list.json();
   // Only report schema validity, never document names or identifiers.
-  expect(Array.isArray(entries) && entries.every(entry =>
-    entry && Object.keys(entry).sort().join(",") === "id,name,size,updatedAt"
+  expect(Array.isArray(folders) && folders.every(entry =>
+    entry && Object.keys(entry).sort().join(",") === "id,name,parentId"
+  )).toBe(true);
+  expect(Array.isArray(papers) && papers.every(entry =>
+    entry && Object.keys(entry).sort().join(",") === "folderId,id,name,size,updatedAt"
   )).toBe(true);
   const id = "0".repeat(64);
-  for (const path of ["/api/papers", `/api/papers/${id}`, `/api/papers/${id}/changes`]) {
+  for (const path of ["/api/library", "/api/papers", `/api/papers/${id}`, `/api/papers/${id}/changes`]) {
     const response = await request.get(path);
     expect(response.status()).toBe(401);
     expect(response.headers()["cache-control"]).toContain("no-store");

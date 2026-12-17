@@ -1,4 +1,4 @@
-import type { Changes, Draft, Paper, Session } from "./model";
+import type { Changes, Draft, FolderLayout, Paper, Session } from "./model";
 
 type Snapshot = "draft" | "saved";
 type Store = "original" | Snapshot;
@@ -12,9 +12,12 @@ export type PaperCache = {
   listDrafts(): Promise<Draft[]>;
   getSaved(id: string): Promise<Draft | null>;
   listSaved(): Promise<Paper[]>;
+  getLayout(): Promise<FolderLayout | null>;
+  putLayout(layout: FolderLayout): Promise<void>;
   putSaved(draft: Draft): Promise<void>;
   removeDraft(id: string, at: number): Promise<void>;
   remove(id: string): Promise<void>;
+  removeSynced(ids: string[]): Promise<void>;
   close(): void;
 };
 
@@ -115,6 +118,13 @@ export async function openCache({ libraryId, cacheKey }: Session): Promise<Paper
       return papers;
     },
     putSaved: (draft) => putSnapshot("saved", draft),
+    // Original file keys are always SHA-256 hex strings. A reserved key keeps
+    // the encrypted directory compatible with existing databases and open tabs.
+    async getLayout() {
+      const entry = await get("original", "folder-layout");
+      return entry ? JSON.parse(new TextDecoder().decode(entry.data)) : null;
+    },
+    putLayout: (layout) => put("original", "folder-layout", new Blob([JSON.stringify(layout)])),
     async removeDraft(id, at) {
       const record = await snapshot("draft", id);
       if (!record || record.draft.at !== at) return;
@@ -131,6 +141,17 @@ export async function openCache({ libraryId, cacheKey }: Session): Promise<Paper
     },
     remove: (id) => write(stores, (tx) => {
       for (const store of stores) tx.objectStore(store).delete(id);
+    }),
+    removeSynced: (ids) => write(stores, (tx) => {
+      // A second tab may have written a draft after the confirmation was shown.
+      for (const id of ids) {
+        const pending = tx.objectStore("draft").getKey(id);
+        pending.onsuccess = () => {
+          if (pending.result !== undefined) return;
+          tx.objectStore("original").delete(id);
+          tx.objectStore("saved").delete(id);
+        };
+      }
     }),
     close: () => db.close(),
   };
