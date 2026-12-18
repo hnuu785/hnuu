@@ -268,6 +268,11 @@ function Library({ cache, lock }: { cache: PaperCache; lock: () => void }) {
               await reload();
               setNotice("이동했습니다.");
             }, true),
+            togglePin: ({ paper }) => run(async () => {
+              await api.setPin(paper.id, !paper.pinned);
+              await reload();
+              setNotice(paper.pinned ? "고정을 해제했습니다." : "목록 상단에 고정했습니다.");
+            }),
             movable: entry => entry.paper.version > 0 && !entry.conflict,
             status: ({ pending, conflict }) => pending &&
               <span className={styles.warning}>{conflict ? "서버와 버전이 다름" : "기기에 저장됨"}</span>,

@@ -28,7 +28,7 @@ async function request(path: string, init: RequestInit = {}) {
 const paperPath = (id: string) => `/papers/${encodeURIComponent(id)}`;
 const folderPath = (id: string) => `/folders/${encodeURIComponent(id)}`;
 
-function mutate(path: string, method: "POST" | "PATCH" | "DELETE", body: unknown) {
+function mutate(path: string, method: "POST" | "PATCH" | "PUT" | "DELETE", body: unknown) {
   return request(path, {
     method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
@@ -72,6 +72,9 @@ export const api = {
   },
   async removeFolder(id: string, snapshot: FolderSnapshot) {
     await mutate(folderPath(id), "DELETE", { confirm: true, ...snapshot });
+  },
+  async setPin(id: string, pinned: boolean) {
+    await mutate(`${paperPath(id)}/pin`, "PUT", { pinned });
   },
   async original(id: string): Promise<Blob> {
     return (await request(paperPath(id))).blob();

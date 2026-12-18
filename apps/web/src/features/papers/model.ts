@@ -4,12 +4,19 @@ export type FolderId = string | null;
 export type Folder = { id: string; name: string; parentId: FolderId };
 export type Listing<T> = { folders: Folder[]; papers: T[] };
 export type FolderSnapshot = Listing<Pick<Paper, "id" | "folderId" | "version">>;
-export type FolderLayout = { folders: Folder[]; locations: Record<string, FolderId> };
+export type FolderLayout = {
+  folders: Folder[];
+  locations: Record<string, FolderId>;
+  ordering?: Record<string, Pick<PublicPaper, "uploadedAt" | "uploadOrder" | "pinned">>;
+};
 
 export type PublicPaper = {
   id: string;
   name: string;
   folderId: FolderId;
+  pinned: boolean;
+  uploadedAt: number | null;
+  uploadOrder: number | null;
   size: number;
   updatedAt: number;
 };

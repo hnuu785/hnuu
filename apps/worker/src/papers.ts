@@ -1,11 +1,18 @@
 import { remainingBytes } from "../../../packages/papers/limits";
 import { Folders } from "./folders";
-import { hex, HttpError, json, privateHeaders } from "./http";
+import { hex, HttpError, json, privateHeaders, readBody } from "./http";
 
 const blockSize = 512 * 1024;
 const columns = "id, name, size, updatedAt, version";
 const publicColumns = "id, name, updatedAt, changesSize + CASE WHEN mode = 'append' THEN size ELSE 0 END AS size";
-const withLocations = "FROM papers LEFT JOIN paper_locations ON paper_locations.paper = papers.id";
+const shelfFields = `folderId, uploadedAt, uploadOrder, pinned
+  FROM papers JOIN paper_shelf ON paper_shelf.paper = papers.id
+  LEFT JOIN paper_locations ON paper_locations.paper = papers.id`;
+
+function shelfRecord(row: Record<string, SqlStorageValue>) {
+  return { ...row, pinned: row.pinned === 1 };
+}
+
 type Paper = {
   id: string;
   name: string;
@@ -46,6 +53,18 @@ export class Papers {
         revision INTEGER NOT NULL, position INTEGER NOT NULL, data BLOB NOT NULL,
         PRIMARY KEY (paper, revision, position)
       );
+      CREATE TABLE IF NOT EXISTS paper_shelf (
+        uploadOrder INTEGER PRIMARY KEY,
+        paper TEXT NOT NULL UNIQUE REFERENCES papers(id) ON DELETE CASCADE,
+        uploadedAt INTEGER,
+        pinned INTEGER NOT NULL DEFAULT 0
+      );
+      -- Existing PDFs were inserted once and updated in place. Capture that
+      -- sequence before future edits. Only unedited originals retain their date.
+      INSERT INTO paper_shelf (paper, uploadedAt)
+        SELECT id, CASE WHEN version = 1 THEN updatedAt END
+        FROM papers WHERE NOT EXISTS (SELECT 1 FROM paper_shelf WHERE paper = papers.id)
+        ORDER BY papers.rowid;
       CREATE TABLE IF NOT EXISTS upload_blocks (
         upload TEXT NOT NULL, position INTEGER NOT NULL, data BLOB NOT NULL,
         PRIMARY KEY (upload, position)
@@ -59,7 +78,8 @@ export class Papers {
   private library(fields: string) {
     return json(this.storage.transactionSync(() => ({
       folders: this.folders.list(),
-      papers: this.sql.exec(`SELECT ${fields}, folderId ${withLocations} ORDER BY updatedAt DESC, id`).toArray(),
+      papers: this.sql.exec(`SELECT ${fields}, ${shelfFields} ORDER BY pinned DESC, uploadOrder DESC`)
+        .toArray().map(shelfRecord),
     })));
   }
 
@@ -80,6 +100,8 @@ export class Papers {
     if (path === "/api/papers" && request.method === "GET") {
       return json(this.sql.exec(`SELECT ${columns} FROM papers ORDER BY updatedAt DESC`).toArray());
     }
+    const pin = /^\/api\/papers\/([0-9a-f]{64})\/pin$/.exec(path);
+    if (pin) return this.setPin(request, pin[1]);
     const route = /^\/api\/papers\/([0-9a-f]{64})(\/changes)?$/.exec(path);
     if (!route) throw new HttpError(404, "not_found");
     const [, id, changes] = route;
@@ -98,6 +120,22 @@ export class Papers {
 
   private lookup(id: string) {
     return this.sql.exec<Paper>("SELECT * FROM papers WHERE id = ?", id).toArray()[0];
+  }
+
+  private async setPin(request: Request, id: string) {
+    if (request.method !== "PUT") throw new HttpError(405, "method_not_allowed");
+    const data = await readBody(request, 256);
+    let pinned: unknown;
+    try {
+      pinned = JSON.parse(new TextDecoder().decode(data))?.pinned;
+    } catch {
+      throw new HttpError(400, "invalid_json");
+    }
+    if (typeof pinned !== "boolean") throw new HttpError(400, "invalid_pin");
+    if (!this.lookup(id)) throw new HttpError(404, "not_found");
+    // Pinning is independent of the PDF revision and annotation save time.
+    this.sql.exec("UPDATE paper_shelf SET pinned = ? WHERE paper = ?", Number(pinned), id);
+    return json({ pinned });
   }
 
   // Keep only one block in memory. Incomplete uploads are never visible to readers.
@@ -153,8 +191,10 @@ export class Papers {
         const paper = checkVersion();
         const revision = paper ? paper.version + 1 : 0;
         if (!paper) {
+          const uploadedAt = Date.now();
           this.sql.exec("INSERT INTO papers (id, name, size, updatedAt) VALUES (?, ?, ?, ?)",
-            id, name, size, Date.now());
+            id, name, size, uploadedAt);
+          this.sql.exec("INSERT INTO paper_shelf (paper, uploadedAt) VALUES (?, ?)", id, uploadedAt);
           this.folders.placeUpload(id, request.headers.get("X-Paper-Folder"));
         } else {
           this.sql.exec("DELETE FROM blocks WHERE paper = ? AND revision > 0", id);
@@ -163,7 +203,7 @@ export class Papers {
         }
         this.sql.exec(`INSERT INTO blocks (paper, revision, position, data)
           SELECT ?, ?, position, data FROM upload_blocks WHERE upload = ?`, id, revision, upload);
-        return this.sql.exec(`SELECT ${columns}, folderId ${withLocations} WHERE id = ?`, id).one();
+        return shelfRecord(this.sql.exec(`SELECT ${columns}, ${shelfFields} WHERE id = ?`, id).one());
       }));
     } finally {
       this.sql.exec("DELETE FROM upload_blocks WHERE upload = ?", upload);

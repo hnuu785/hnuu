@@ -7,7 +7,8 @@ test("방문자는 공개 서재를 볼 수 있고 편집 기능은 로그인해
   await expect(login).toBeEnabled();
   await expect(page.locator('input[type="password"]')).toBeHidden();
   await expect(page.locator('input[type="file"]')).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /PDF 추가|논문 삭제|새 폴더|폴더 삭제|폴더 이동|논문 이동/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /PDF 추가|논문 삭제|새 폴더|폴더 삭제|폴더 이동|논문 이동|상단 고정|고정 해제/ })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "논문 정렬" })).toBeVisible();
 
   const list = await request.get("/api/public/library");
   expect(list.status()).toBe(200);
@@ -17,7 +18,9 @@ test("방문자는 공개 서재를 볼 수 있고 편집 기능은 로그인해
     entry && Object.keys(entry).sort().join(",") === "id,name,parentId"
   )).toBe(true);
   expect(Array.isArray(papers) && papers.every(entry =>
-    entry && Object.keys(entry).sort().join(",") === "folderId,id,name,size,updatedAt"
+    entry && Object.keys(entry).sort().join(",") === "folderId,id,name,pinned,size,updatedAt,uploadOrder,uploadedAt"
+      && typeof entry.pinned === "boolean" && Number.isSafeInteger(entry.uploadOrder)
+      && (entry.uploadedAt === null || Number.isSafeInteger(entry.uploadedAt))
   )).toBe(true);
   const id = "0".repeat(64);
   for (const path of ["/api/library", "/api/papers", `/api/papers/${id}`, `/api/papers/${id}/changes`]) {

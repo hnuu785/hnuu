@@ -1,10 +1,29 @@
-import { useState, type DragEvent, type ReactNode } from "react";
-import { ArrowUp, ChevronRight, FileText, Folder, FolderInput, Library, Pencil, Trash2 } from "lucide-react";
+import { useRef, useState, type DragEvent, type ReactNode } from "react";
+import { ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, FileText, Folder, FolderInput, Library, Pencil, Pin, Trash2 } from "lucide-react";
 import { visit, type Movable, type useDirectory } from "./folders";
 import type { Folder as FolderInfo, FolderId, PublicPaper } from "./model";
 import styles from "./paper-room.module.css";
 
 const date = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "short", day: "numeric" });
+const sortKey = "paper-read-order";
+type SortOrder = "oldest" | "newest";
+
+function savedOrder(): SortOrder {
+  try {
+    return typeof window !== "undefined" && localStorage.getItem(sortKey) === "oldest" ? "oldest" : "newest";
+  } catch {
+    return "newest";
+  }
+}
+
+// The server assigns a permanent sequence at upload. A local-only draft
+// follows existing uploads and keeps its original selection time between edits.
+function compareUploads(a: PublicPaper, b: PublicPaper) {
+  const left = a.uploadOrder ?? Number.MAX_SAFE_INTEGER;
+  const right = b.uploadOrder ?? Number.MAX_SAFE_INTEGER;
+  return left - right || (a.uploadedAt ?? 0) - (b.uploadedAt ?? 0) || a.id.localeCompare(b.id);
+}
+
 type Directory = ReturnType<typeof useDirectory>;
 
 type Editor<T> = {
@@ -14,6 +33,7 @@ type Editor<T> = {
   remove: (folder: FolderInfo) => void;
   choose: (item: Movable) => void;
   move: (item: Movable, destination: FolderId) => void;
+  togglePin: (entry: T) => Promise<void>;
   actions: (entry: T) => ReactNode;
   status: (entry: T) => ReactNode;
   movable: (entry: T) => boolean;
@@ -33,7 +53,24 @@ export function Shelf<T extends { paper: PublicPaper }>({ directory, entries, bu
   const [dragged, setDragged] = useState<Movable | null>(null);
   const [over, setOver] = useState<FolderId | undefined>();
   const disabled = busy || editor?.offline;
-  const visible = entries.filter(entry => entry.paper.folderId === id);
+  const list = useRef<HTMLUListElement>(null);
+  const [order, setOrder] = useState(savedOrder);
+  const direction = order === "newest" ? -1 : 1;
+  const visible = entries.filter(entry => entry.paper.folderId === id)
+    .sort((a, b) => direction * compareUploads(a.paper, b.paper));
+  const pinned = visible.filter(entry => entry.paper.pinned);
+  const regular = visible.filter(entry => !entry.paper.pinned);
+
+  function changeOrder(value: SortOrder) {
+    setOrder(value);
+    list.current?.scrollTo(0, 0);
+    try {
+      localStorage.setItem(sortKey, value);
+    } catch {
+      // Ordering still works if the browser has disabled storage.
+    }
+  }
+
   const parent = path.at(-1)?.parentId ?? null;
 
   function source(item: Movable, movable = true) {
@@ -79,6 +116,43 @@ export function Shelf<T extends { paper: PublicPaper }>({ directory, entries, bu
       onClick={() => editor.choose(item)}><FolderInput size={18} /></button>;
   }
 
+  function paperRow(entry: T) {
+    const { paper } = entry;
+    const movable = editor?.movable(entry);
+    const size = paper.size < 1024 ** 2
+      ? Math.ceil(paper.size / 1024) + " KB" : (paper.size / 1024 ** 2).toFixed(2) + " MB";
+    const label = paper.pinned ? "고정 해제" : "상단 고정";
+    return (
+      <li key={paper.id} data-pinned={paper.pinned} {...source(paper, movable)}>
+        {editor && (
+          <button className={styles.pinButton} aria-label={label} aria-pressed={paper.pinned}
+            title={movable ? label : "서버 저장 후 고정할 수 있습니다"} disabled={disabled || !movable}
+            onClick={async () => {
+              await editor.togglePin(entry);
+              if (!paper.pinned) list.current?.scrollTo(0, 0);
+            }}>
+            <Pin size={18} fill={paper.pinned ? "currentColor" : "none"} />
+          </button>
+        )}
+        <button className={styles.item} disabled={busy} onClick={() => onOpen(entry)} title={paper.name}>
+          {!editor && (paper.pinned
+            ? <Pin className={styles.pinIcon} aria-label="고정됨" size={20} fill="currentColor" />
+            : <FileText size={24} strokeWidth={1.65} />)}
+          <span>
+            <span className={styles.filename}>{paper.name}</span>
+            <small className={styles.details}>
+              <span>{paper.uploadedAt == null ? "수정 " + date.format(paper.updatedAt) : date.format(paper.uploadedAt)}</span>
+              <span>{size}</span>{editor?.status(entry)}
+            </small>
+          </span>
+          {!editor && <ChevronRight className={styles.chevron} size={18} />}
+        </button>
+        {moveButton(paper, movable)}
+        {editor?.actions(entry)}
+      </li>
+    );
+  }
+
   return (
     <>
       <div className={styles.shelfBar}>
@@ -97,11 +171,23 @@ export function Shelf<T extends { paper: PublicPaper }>({ directory, entries, bu
             </span>
           ))}
         </div>
-        {editor?.controls}
+        <div className={styles.shelfActions}>
+          <label className={styles.sort} title="처음 업로드한 순서로 정렬">
+            <ArrowUpDown size={15} />
+            <select aria-label="논문 정렬" value={order}
+              onChange={event => changeOrder(event.target.value === "oldest" ? "oldest" : "newest")}>
+              <option value="newest">최신순</option>
+              <option value="oldest">과거순</option>
+            </select>
+            <ChevronDown size={14} />
+          </label>
+          {editor?.controls}
+        </div>
       </div>
 
       {!busy && !children.length && !visible.length && empty}
-      <ul key={id ?? "root"} className={styles.list}>
+      <ul ref={list} key={id ?? "root"} className={styles.list}>
+        {pinned.map(paperRow)}
         {children.map(folder => (
           <li key={folder.id} {...source(folder)} {...target(folder.id)}>
             <button className={styles.item} disabled={busy} onClick={() => visit(folder.id)}
@@ -119,26 +205,7 @@ export function Shelf<T extends { paper: PublicPaper }>({ directory, entries, bu
             </>}
           </li>
         ))}
-        {visible.map(entry => {
-          const { paper } = entry;
-          const movable = editor?.movable(entry);
-          const size = paper.size < 1024 ** 2
-            ? Math.ceil(paper.size / 1024) + " KB" : (paper.size / 1024 ** 2).toFixed(2) + " MB";
-          return (
-            <li key={paper.id} {...source(paper, movable)}>
-              <button className={styles.item} disabled={busy} onClick={() => onOpen(entry)} title={paper.name}>
-                <FileText size={24} strokeWidth={1.65} />
-                <span>
-                  <span className={styles.filename}>{paper.name}</span>
-                  <small>{date.format(paper.updatedAt)}　{size}{editor?.status(entry)}</small>
-                </span>
-                {!editor && <ChevronRight className={styles.chevron} size={18} />}
-              </button>
-              {moveButton(paper, movable)}
-              {editor?.actions(entry)}
-            </li>
-          );
-        })}
+        {regular.map(paperRow)}
       </ul>
     </>
   );

@@ -50,6 +50,8 @@ export async function listEntries(cache: PaperCache) {
     layout = {
       folders: listing.folders,
       locations: Object.fromEntries(papers.map(paper => [paper.id, paper.folderId])),
+      ordering: Object.fromEntries(papers.map(({ id, uploadedAt, uploadOrder, pinned }) =>
+        [id, { uploadedAt, uploadOrder, pinned }])),
     };
   } catch (error) {
     if (error instanceof ApiError) throw error;
@@ -61,23 +63,23 @@ export async function listEntries(cache: PaperCache) {
   }
   if (!offline) await cache.putLayout(layout).catch(() => undefined);
   const folderIds = new Set(layout.folders.map(folder => folder.id));
-  function location(paper: Paper) {
+  function withLayout(paper: Paper): Paper {
     const id = Object.hasOwn(layout.locations, paper.id) ? layout.locations[paper.id] : paper.folderId;
-    return id && folderIds.has(id) ? id : null;
+    return { ...paper, ...layout.ordering?.[paper.id], folderId: id && folderIds.has(id) ? id : null };
   }
   const rows = new Map<string, Entry>();
   for (const paper of papers) {
-    rows.set(paper.id, { paper: { ...paper, folderId: location(paper) }, pending: false, conflict: false });
+    rows.set(paper.id, { paper: withLayout(paper), pending: false, conflict: false });
   }
   for (const { paper, at } of drafts) {
     const remote = rows.get(paper.id);
     rows.set(paper.id, {
-      paper: { ...paper, folderId: location(paper), updatedAt: at },
+      paper: { ...withLayout(paper), updatedAt: at },
       pending: true,
       conflict: !offline && (remote?.paper.version ?? 0) !== paper.version,
     });
   }
-  return { offline, folders: layout.folders, entries: [...rows.values()].sort((a, b) => b.paper.updatedAt - a.paper.updatedAt) };
+  return { offline, folders: layout.folders, entries: [...rows.values()] };
 }
 
 export async function originalFor(cache: PaperCache, paper: Paper) {
@@ -115,7 +117,8 @@ export async function identify(file: File, folderId: FolderId): Promise<Paper> {
   const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
   const id = Array.from(new Uint8Array(digest), (v) => v.toString(16).padStart(2, "0")).join("");
   const name = file.name.replace(/[/\\]/g, "_");
-  return { id, name, folderId, size: file.size, version: 0, updatedAt: Date.now() };
+  const now = Date.now();
+  return { id, name, folderId, pinned: false, uploadedAt: now, uploadOrder: null, size: file.size, version: 0, updatedAt: now };
 }
 
 export async function addPaper(cache: PaperCache, paper: Paper, original: File): Promise<DocumentFile> {

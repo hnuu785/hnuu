@@ -96,7 +96,9 @@
 .item > span { min-width: 0; }
 .filename { display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-size: 1rem; font-weight: 500; }
 .library small { display: block; color: var(--muted); font-size: 0.82rem; margin-top: 0.2rem; }
-.warning { margin-left: 0.8em; color: #99530b; }
+.library .details { display: flex; flex-wrap: wrap; column-gap: 0.8em; }
+.details span { white-space: nowrap; }
+.warning { color: #99530b; }
 @media (max-width: 530px) {
   .tools h1 { width: 100%; padding: 0.3rem 0 0.5rem; }
   .tools .primary { margin-left: auto; padding-inline: 0.85rem; }
@@ -262,4 +264,46 @@
   .list small { font-size: 0.74rem; line-height: 1.5; }
   .library .list .iconButton { width: 36px; }
   .dialog { padding: 0.9rem 1rem 1rem; }
+}
+
+.shelfActions { display: flex; gap: 0.65rem; align-items: center; flex-shrink: 0; }
+.sort { display: inline-flex; align-items: center; position: relative; color: #365675; }
+.sort select {
+  appearance: none;
+  font: inherit;
+  font-size: 0.9rem;
+  min-height: 44px;
+  color: inherit;
+  border: 0;
+  border-radius: 10px;
+  padding: 0 1.7rem 0 1.85rem;
+  background: transparent;
+  cursor: pointer;
+}
+.sort select:hover, .library .pinButton:hover { background: #e4f1fc; }
+.sort select:focus-visible { outline: 2px solid #3973af; outline-offset: 2px; }
+.sort svg { position: absolute; pointer-events: none; }
+.sort svg:first-child { left: 0.5rem; }
+.sort svg:last-child { right: 0.45rem; }
+.list { overflow-anchor: none; }
+.list li[data-pinned="true"] { background: #e9f4ff; border-color: #c6dff3; }
+.library .pinButton { color: #607b94; flex-shrink: 0; width: 42px; padding: 0; }
+.library .pinButton[aria-pressed="true"], .item .pinIcon { color: #155b99; }
+.item .pinIcon { display: block; width: 24px; }
+@media (max-width: 650px) {
+  .shelfActions:has(.controls) { width: 100%; flex-wrap: wrap; gap: 0.35rem; }
+  .library .pinButton { width: 34px; margin-right: 0.25rem; }
+  .sort select { font-size: 0.875rem; }
+}
+@media (max-width: 390px) {
+  .controls { gap: 0.3rem; }
+  .controls button, .controls .primary { padding-inline: 0.45rem; gap: 0.3rem; }
+  .sort svg:first-child { display: none; }
+  .sort select { padding-left: 0.4rem; padding-right: 1.4rem; }
+  .library .pinButton { margin-right: 0.1rem; width: 30px; }
+}
+@media (max-width: 350px) {
+  .controls .primary svg { display: none; }
+  .filename { -webkit-line-clamp: 3; }
+  .details .warning { white-space: normal; }
 }
