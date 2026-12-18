@@ -122,6 +122,11 @@ test("논문에 그은 형광펜과 한글 주석이 새로고침 뒤와 다른 
     await expect(page.getByRole("status", { name: "이 기기에만 저장됨" })).toBeVisible();
     const [note] = await Promise.all([saved(), page.context().setOffline(false)]);
     expect(note.ok()).toBe(true);
+    const badge = frame.locator(".annotationCommentButton");
+    const transparent = "rgba(0, 0, 0, 0)";
+    await expect(badge).toHaveCSS("background-color", transparent);
+    await expect(badge).toHaveCSS("box-shadow", "none");
+
     const [file] = await Promise.all([
       page.waitForEvent("download"), page.getByRole("button", { name: "주석 포함 PDF 다운로드" }).click(),
     ]);
@@ -132,6 +137,12 @@ test("논문에 그은 형광펜과 한글 주석이 새로고침 뒤와 다른 
     await page.getByRole("button", { name: "서재로 돌아가기" }).click();
     await page.reload();
     await checkAnnotations(page, name);
+    await expect(badge).toHaveCSS("background-color", transparent);
+    await badge.hover();
+    await expect(badge).toHaveCSS("background-color", transparent);
+    await badge.click();
+    await expect(frame.locator(".commentPopup").filter({ hasText: comment })).toBeVisible();
+    await expect(badge).toHaveCSS("background-color", transparent);
 
     const fresh = await browser.newContext({ baseURL: origin });
     try {

@@ -4,6 +4,17 @@
   display: none !important;
 }
 
+/* PDF.js sets the fill inline and draws the speech bubble separately. */
+#viewer .annotationCommentButton {
+  background-color: transparent !important;
+  border-color: transparent;
+  box-shadow: none;
+  --comment-button-fg: rgb(0 83 163 / 65%);
+  --comment-button-hover-fg: #0053a3;
+  --comment-button-active-fg: #003d79;
+  --comment-button-selected-fg: var(--comment-button-hover-fg);
+}
+
 @media (max-width: 560px) {
   #toolbarViewer .verticalToolbarSeparator,
   #editorStamp,
