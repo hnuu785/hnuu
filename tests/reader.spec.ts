@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Response } from "@playwright/test";
 
 test.use({ trace: "off", video: "off" });
 
@@ -39,15 +39,16 @@ async function checkAnnotations(page: Page, name: string) {
   await page.getByRole("button", { name }).click();
   await expect(line(page)).toBeVisible();
   const notes = await line(page).evaluate(async () => {
-    type Annotation = { subtype: string; contentsObj?: { str: string } };
+    type Annotation = { subtype: string; opacity?: number; hasAppearance?: boolean; contentsObj?: { str: string } };
     type PdfDocument = { getPage(n: number): Promise<{ getAnnotations(): Promise<Annotation[]> }> };
     const viewer = window as typeof window & { PDFViewerApplication: { pdfDocument: PdfDocument } };
     const firstPage = await viewer.PDFViewerApplication.pdfDocument.getPage(1);
     return (await firstPage.getAnnotations())
       .filter(note => note.subtype === "Highlight")
-      .map(note => note.contentsObj?.str);
+      .map(note => ({ text: note.contentsObj?.str, opacity: note.opacity, painted: note.hasAppearance }));
   });
-  expect(notes).toContain(comment);
+  expect(notes).toContainEqual({ text: comment, opacity: 0, painted: false });
+  return notes;
 }
 
 async function checkGuest(page: Page, name: string, id: string, origin: string) {
@@ -62,11 +63,11 @@ async function checkGuest(page: Page, name: string, id: string, origin: string) 
   await expect(page.getByRole("button", { name: "지금 저장" })).toBeHidden();
   await expect(frame.locator("#editorModeButtons")).toBeHidden();
   await expect(frame.locator(".annotationEditorLayer")).toHaveCount(0);
-  await dragText(page, "Methods", "data");
+  await dragText(page, "Selecting", "sentence");
   const selected = await line(page).evaluate(() => window.getSelection()?.toString());
-  expect(selected).toMatch(/Methods[\s\S]*data/);
+  expect(selected).toMatch(/Selecting[\s\S]*sentence/);
   await expect(frame.locator(".highlightEditor, .freeTextEditor")).toHaveCount(0);
-  await frame.locator(".highlightAnnotation.popupTriggerArea").first().hover();
+  await frame.locator(".annotationCommentButton").hover();
   await expect(frame.locator(".popupAnnotation").filter({ hasText: comment })).toBeVisible();
   await page.getByRole("button", { name: "서재로 돌아가기" }).click();
   await expect(page.locator('input[type="file"]')).toHaveCount(0);
@@ -80,12 +81,17 @@ async function checkGuest(page: Page, name: string, id: string, origin: string) 
   }
 }
 
-test("논문에 그은 형광펜과 한글 주석이 새로고침 뒤와 다른 브라우저에서도 남는다", async ({
-  page, browser, baseURL,
-}, info) => {
+type PaperTest = {
+  origin: string;
+  name: string;
+  buffer: Buffer;
+  id: string;
+  saved: () => Promise<Response>;
+};
+
+async function withPaper(page: Page, baseURL: string | undefined, run: (paper: PaperTest) => Promise<void>) {
   const origin = new URL(baseURL || "about:blank").origin;
-  test.skip(info.project.name !== "desktop" ||
-    !["http://127.0.0.1:3000", "http://localhost:3000"].includes(origin), "로컬 데스크톱 전용");
+  test.skip(!["http://127.0.0.1:3000", "http://localhost:3000"].includes(origin), "로컬 서재 전용");
 
   const token = randomUUID();
   const name = `reader-${token}.pdf`;
@@ -108,6 +114,65 @@ test("논문에 그은 형광펜과 한글 주석이 새로고침 뒤와 다른 
     const frame = reader(page);
     await expect(frame.locator(".textLayer").first()).toBeVisible();
     await expect(line(page)).toBeVisible();
+    await run({ origin, name, buffer, id, saved });
+  } finally {
+    await page.context().setOffline(false);
+    const response = await page.request.get("/api/papers");
+    const papers: { id: string; name: string; version: number }[] = await response.json();
+    const paper = papers.find(item => item.id === id && item.name === name);
+    if (paper) {
+      const deleted = await page.request.delete(path, {
+        headers: { Origin: origin, "X-Paper-Request": "1", "If-Match": String(paper.version) },
+        maxRedirects: 0,
+      });
+      expect(deleted.ok()).toBe(true);
+    }
+  }
+}
+
+test("문장에 단 주석은 말풍선으로만 보이고 따로 칠한 형광펜은 색을 유지한다", async ({ page, baseURL }) => {
+  await withPaper(page, baseURL, async ({ name, saved }) => {
+    const frame = reader(page);
+    const add = frame.locator(".textLayer .commentButton");
+    const input = frame.locator("#commentManagerTextInput");
+    const badge = frame.locator(".annotationCommentButton:visible");
+    const marks = frame.locator("svg.highlight");
+
+    await dragText(page, "Selecting", "sentence");
+    await add.click();
+    await input.fill("취소할 메모");
+    await frame.locator("#commentManagerCancelButton").click();
+    await expect(marks).toHaveCount(0);
+    await expect(badge).toHaveCount(0);
+
+    await dragText(page, "Selecting", "sentence");
+    await add.click();
+    await input.fill(comment);
+    const [note] = await Promise.all([saved(), frame.locator("#commentManagerSaveButton").click()]);
+    expect(note.ok()).toBe(true);
+    await expect(badge).toHaveCount(1);
+    await expect(marks).toHaveAttribute("fill-opacity", "0");
+
+    await dragText(page, "Methods", "data");
+    await expect(add).toBeVisible();
+    const [highlight] = await Promise.all([saved(), frame.locator(".textLayer .highlightButton").click()]);
+    expect(highlight.ok()).toBe(true);
+    await expect(frame.locator('svg.highlight[fill-opacity="1"]')).toHaveCount(1);
+    await page.getByRole("button", { name: "서재로 돌아가기" }).click();
+    await page.reload();
+    const notes = await checkAnnotations(page, name);
+    expect(notes).toHaveLength(2);
+    expect(notes).toContainEqual(expect.objectContaining({ opacity: 1, painted: true }));
+    await expect(badge).toBeVisible();
+  });
+});
+
+test("형광펜에 주석을 추가하면 색이 사라지고 저장한 메모가 다른 브라우저에서도 열린다", async ({
+  page, browser, baseURL,
+}, info) => {
+  test.skip(info.project.name !== "desktop", "오프라인 저장과 다운로드는 데스크톱 전용");
+  await withPaper(page, baseURL, async ({ origin, name, buffer, id, saved }) => {
+    const frame = reader(page);
     const box = await dragText(page, "Selecting", "sentence");
     const selected = await line(page).evaluate(() => window.getSelection()?.toString());
     expect(selected).toMatch(/Selecting[\s\S]*sentence/);
@@ -115,6 +180,7 @@ test("논문에 그은 형광펜과 한글 주석이 새로고침 뒤와 다른 
     await frame.locator("#editorHighlightButton").click();
     const [highlight] = await Promise.all([saved(), dragText(page, "Selecting", "sentence")]);
     expect(highlight.ok()).toBe(true);
+    await expect(frame.locator("svg.highlight")).toHaveAttribute("fill-opacity", "1");
     await frame.locator(".annotationEditorLayer button.comment:visible").click();
     await frame.locator("#commentManagerTextInput").fill(comment);
     await page.context().setOffline(true);
@@ -122,6 +188,7 @@ test("논문에 그은 형광펜과 한글 주석이 새로고침 뒤와 다른 
     await expect(page.getByRole("status", { name: "이 기기에만 저장됨" })).toBeVisible();
     const [note] = await Promise.all([saved(), page.context().setOffline(false)]);
     expect(note.ok()).toBe(true);
+    await expect(frame.locator("svg.highlight")).toHaveAttribute("fill-opacity", "0");
     const badge = frame.locator(".annotationCommentButton");
     const transparent = "rgba(0, 0, 0, 0)";
     await expect(badge).toHaveCSS("background-color", transparent);
@@ -133,6 +200,8 @@ test("논문에 그은 형광펜과 한글 주석이 새로고침 뒤와 다른 
     const annotated = readFileSync(await file.path());
     expect(annotated.subarray(0, buffer.length).equals(buffer)).toBe(true);
     expect(annotated.includes("/Highlight")).toBe(true);
+    expect(annotated.includes("/CA 0")).toBe(true);
+    expect(annotated.includes("/ca 0")).toBe(true);
 
     await page.getByRole("button", { name: "서재로 돌아가기" }).click();
     await page.reload();
@@ -148,23 +217,17 @@ test("논문에 그은 형광펜과 한글 주석이 새로고침 뒤와 다른 
     try {
       const other = await fresh.newPage();
       await checkGuest(other, name, id, origin);
+      // Recreate the old opaque annotation and appearance without changing PDF byte offsets.
+      const legacy = annotated.toString("latin1").replaceAll("/CA 0", "/CA 1").replaceAll("/ca 0", "/ca 1");
+      await other.route(`**/api/public/papers/${id}`, route => route.fulfill({
+        contentType: "application/pdf", body: Buffer.from(legacy, "latin1"),
+      }));
+      await checkGuest(other, name, id, origin);
       await login(other, origin);
       await checkAnnotations(other, name);
       await expect(reader(other).locator("#editorHighlightButton")).toBeEnabled();
     } finally {
       await fresh.close();
     }
-  } finally {
-    await page.context().setOffline(false);
-    const response = await page.request.get("/api/papers");
-    const papers: { id: string; name: string; version: number }[] = await response.json();
-    const paper = papers.find(item => item.id === id && item.name === name);
-    if (paper) {
-      const deleted = await page.request.delete(path, {
-        headers: { Origin: origin, "X-Paper-Request": "1", "If-Match": String(paper.version) },
-        maxRedirects: 0,
-      });
-      expect(deleted.ok()).toBe(true);
-    }
-  }
+  });
 });

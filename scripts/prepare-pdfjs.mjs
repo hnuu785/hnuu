@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { unzipSync } from "fflate";
+import { patchViewer } from "./pdfjs-patches.mjs";
 
 // Mozilla's generic release includes the complete viewer and its localization files.
 const version = "6.5.438";
@@ -35,16 +36,7 @@ const entries = unzipSync(await loadPdfJsZip(), {
   filter: ({ name }) => !name.endsWith("/") && !/\.(map|pdf)$/i.test(name),
 });
 
-// PDF.js can focus a link's text layer much later, when zooming or returning.
-// Keep keyboard focus on the destination without scrolling away from the restored view.
-const viewer = "web/viewer.mjs";
-const source = Buffer.from(entries[viewer]).toString("utf8");
-const focus = "evt.source.textLayer.div.focus();";
-if (!source.includes(focus)) throw new Error("PDF.js 링크 이동 시 포커스 처리를 확인하세요.");
-entries[viewer] = Buffer.from(source.replace(focus,
-  "/* Modified by hnuu: preserve the reading position. */\n" +
-  "        if (this.page === pageNumber) evt.source.textLayer.div.focus({ preventScroll: true });"
-));
+patchViewer(entries);
 
 for (const [name, bytes] of Object.entries(entries)) {
   const target = resolve(output, name);
