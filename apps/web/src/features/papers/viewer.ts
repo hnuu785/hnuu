@@ -5,6 +5,15 @@ type PdfDocument = {
   getData(): Promise<Uint8Array<ArrayBuffer>>;
 };
 
+type PageLocation = { pageNumber: number; left: number; top: number; rotation: number };
+type LinkHistory = {
+  pushCurrentPosition(): void;
+  push(): void;
+  pushPage(): void;
+  back(): void;
+  forward(): void;
+};
+
 type ViewerWindow = Window & {
   PDFViewerApplicationOptions: {
     setAll(options: Record<string, boolean | string | number>): void;
@@ -12,23 +21,82 @@ type ViewerWindow = Window & {
   PDFViewerApplication: {
     initializedPromise: Promise<void>;
     open(options: { data: Uint8Array; filename: string }): Promise<void>;
-    pdfViewer: { _layerProperties: { annotationEditorUIManager?: { endCurrentEditing(): void } } };
+    pdfLinkService: { setHistory(history: LinkHistory | null): void };
+    pdfViewer: {
+      _layerProperties: { annotationEditorUIManager?: { endCurrentEditing(): void } };
+      _location: PageLocation | null;
+      hasEqualPageSizes: boolean;
+      currentScale: number;
+      currentScaleValue: string;
+      pagesRotation: number;
+      update(): void;
+      focus(): void;
+      scrollPageIntoView(options: {
+        pageNumber: number;
+        destArray: [null, { name: "XYZ" }, number, number, string | number];
+        allowNegativeOffset: boolean;
+      }): void;
+    };
     pdfDocument: PdfDocument;
     eventBus: { on(event: string, handler: () => void): void };
   };
 };
 
 export type Viewer = {
+  goBack: () => void;
   commit: () => void;
   hash: () => string;
   export: () => Promise<Uint8Array<ArrayBuffer>>;
 };
+
+function trackLinks(
+  { pdfLinkService, pdfViewer }: ViewerWindow["PDFViewerApplication"],
+  signal: AbortSignal,
+  onCanGoBack: (available: boolean) => void,
+) {
+  const positions: (PageLocation & { zoom: string | number })[] = [];
+  function goBack() {
+    const position = positions.pop();
+    if (!position) return;
+    const { pageNumber, left, top, rotation, zoom } = position;
+    pdfViewer.pagesRotation = rotation;
+    pdfViewer.scrollPageIntoView({
+      pageNumber,
+      destArray: [null, { name: "XYZ" }, left, top, zoom],
+      allowNegativeOffset: true,
+    });
+    pdfViewer.focus();
+    onCanGoBack(positions.length > 0);
+  }
+
+  // Embedded PDF.js has no browser history. Only push() precedes a resolved
+  // link destination. Page controls also call pushCurrentPosition() and pushPage().
+  pdfLinkService.setHistory({
+    push() {
+      pdfViewer.update();
+      const location = pdfViewer._location;
+      if (!location) return;
+      // PDF.js evaluates "auto" against the page we're leaving on return.
+      // Preserve the actual scale when a figure has different page dimensions.
+      const zoom = pdfViewer.hasEqualPageSizes ? pdfViewer.currentScaleValue : pdfViewer.currentScale;
+      positions.push({ ...location, zoom });
+      onCanGoBack(true);
+    },
+    back: goBack,
+    pushCurrentPosition() {},
+    pushPage() {},
+    forward() {},
+  });
+  signal.addEventListener("abort", () => pdfLinkService.setHistory(null), { once: true });
+  return goBack;
+}
 
 export function loadViewer(
   frame: HTMLIFrameElement,
   file: Blob,
   filename: string,
   signal: AbortSignal,
+  onCanGoBack: (available: boolean) => void,
   changed?: () => void,
 ): Promise<Viewer> {
   return new Promise((resolve, reject) => {
@@ -89,6 +157,7 @@ export function loadViewer(
       clearTimeout(timeout);
       await app.open({ data: new Uint8Array(await file.arrayBuffer()), filename });
       if (signal.aborted) return;
+      const goBack = trackLinks(app, signal, onCanGoBack);
       const pdf = app.pdfDocument;
       const hash = () => pdf.annotationStorage.serializable.hash;
       const commit = () => app.pdfViewer._layerProperties.annotationEditorUIManager?.endCurrentEditing();
@@ -101,7 +170,7 @@ export function loadViewer(
           doc.addEventListener(event, changed, { signal });
         }
       }
-      resolve({ commit, hash, export: () => hash() ? pdf.saveDocument() : pdf.getData() });
+      resolve({ goBack, commit, hash, export: () => hash() ? pdf.saveDocument() : pdf.getData() });
     }
 
     function onLoad(event: Event) {

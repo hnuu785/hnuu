@@ -55,6 +55,8 @@
 
 .bar button:hover { background: #eaf2fa; }
 .bar button:disabled { opacity: 0.55; cursor: wait; }
+.bar button.back { background: #eaf2fa; color: #174f84; }
+.bar button.back:hover { background: #d9eafa; }
 .bar button.export { background: #163f6b; color: white; }
 .bar button.export:hover { background: #225a91; }
 
@@ -77,5 +79,6 @@
   .bar span { display: none; }
   .state { padding: 0 0.25rem; }
   .bar button { width: 40px; padding: 0; min-height: 40px; }
+  .bar button.back { width: auto; padding: 0 0.55rem; font-size: 0.83rem; }
   .title { padding-left: 0.5rem; }
 }

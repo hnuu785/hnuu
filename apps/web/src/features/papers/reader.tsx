@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, CheckCheck, CloudOff, Download, Eye, LoaderCircle, Save } from "lucide-react";
+import { ArrowLeft, CheckCheck, CloudOff, CornerUpLeft, Download, Eye, LoaderCircle, Save } from "lucide-react";
 import { autosave, type SaveState } from "./autosave";
 import type { PaperCache } from "./cache";
 import { download, pdfBlob, type DocumentFile } from "./library";
@@ -29,6 +29,7 @@ export function Reader({ file, cache, readOnly, onClose }: Props) {
   const [issue, setIssue] = useState("");
   const [broken, setBroken] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [canGoBack, setCanGoBack] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -42,11 +43,11 @@ export function Reader({ file, cache, readOnly, onClose }: Props) {
     };
     const pdf = readOnly ? file.pdf : pdfBlob(file.original, file.changes);
     const changed = readOnly ? undefined : () => saves.current?.schedule();
-    loadViewer(frame.current!, pdf, filename, signal, changed)
+    loadViewer(frame.current!, pdf, filename, signal, setCanGoBack, changed)
       .then((app) => {
-        if (signal.aborted || readOnly) return;
+        if (signal.aborted) return;
         viewer.current = app;
-        saves.current = autosave(app, file, cache, update, signal);
+        if (!readOnly) saves.current = autosave(app, file, cache, update, signal);
       })
       .catch(() => {
         if (!signal.aborted) setBroken(true);
@@ -87,6 +88,12 @@ export function Reader({ file, cache, readOnly, onClose }: Props) {
         <button type="button" onClick={() => act("close")} disabled={busy} aria-label="서재로 돌아가기">
           <ArrowLeft size={18} /><span>서재</span>
         </button>
+        {canGoBack && (
+          <button type="button" className={styles.back} disabled={busy} onClick={() => viewer.current?.goBack()}
+            aria-label="읽던 곳으로 돌아가기" title="읽던 곳으로 돌아가기">
+            <CornerUpLeft size={17} />읽던 곳으로
+          </button>
+        )}
         <div className={styles.title} title={filename}>{filename}</div>
         {readOnly && <div className={styles.state}><Eye size={16} />읽기 전용</div>}
         {!readOnly && !broken && <>
