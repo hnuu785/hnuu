@@ -47,7 +47,23 @@ async function checkAnnotations(page: Page, name: string) {
       .filter(note => note.subtype === "Highlight")
       .map(note => ({ text: note.contentsObj?.str, opacity: note.opacity, painted: note.hasAppearance }));
   });
-  expect(notes).toContainEqual({ text: comment, opacity: 0, painted: false });
+  expect(notes).toContainEqual({ text: comment, opacity: 1, painted: true });
+  // A transparent appearance stream can hide the color even with the correct opacity.
+  await expect.poll(() => line(page).evaluate(el => {
+    const canvas = document.querySelector<HTMLCanvasElement>(".canvasWrapper canvas")!;
+    const pageRect = canvas.getBoundingClientRect();
+    const rect = el.getBoundingClientRect();
+    const sx = canvas.width / pageRect.width;
+    const sy = canvas.height / pageRect.height;
+    const pixels = canvas.getContext("2d")!.getImageData(
+      (rect.x - pageRect.x) * sx, (rect.y - pageRect.y) * sy, rect.width * sx, rect.height * sy,
+    ).data;
+    let yellow = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] > 200 && pixels[i + 1] > 200 && pixels[i + 2] < 200) yellow++;
+    }
+    return yellow;
+  })).toBeGreaterThan(10);
   return notes;
 }
 
@@ -130,7 +146,7 @@ async function withPaper(page: Page, baseURL: string | undefined, run: (paper: P
   }
 }
 
-test("문장에 단 주석은 말풍선으로만 보이고 따로 칠한 형광펜은 색을 유지한다", async ({ page, baseURL }) => {
+test("문장에 단 주석은 색과 말풍선이 함께 보이고 취소한 주석은 남지 않는다", async ({ page, baseURL }) => {
   await withPaper(page, baseURL, async ({ name, saved }) => {
     const frame = reader(page);
     const add = frame.locator(".textLayer .commentButton");
@@ -151,23 +167,23 @@ test("문장에 단 주석은 말풍선으로만 보이고 따로 칠한 형광�
     const [note] = await Promise.all([saved(), frame.locator("#commentManagerSaveButton").click()]);
     expect(note.ok()).toBe(true);
     await expect(badge).toHaveCount(1);
-    await expect(marks).toHaveAttribute("fill-opacity", "0");
+    await expect(marks).toHaveAttribute("fill-opacity", "1");
 
     await dragText(page, "Methods", "data");
     await expect(add).toBeVisible();
     const [highlight] = await Promise.all([saved(), frame.locator(".textLayer .highlightButton").click()]);
     expect(highlight.ok()).toBe(true);
-    await expect(frame.locator('svg.highlight[fill-opacity="1"]')).toHaveCount(1);
+    await expect(frame.locator('svg.highlight[fill-opacity="1"]')).toHaveCount(2);
     await page.getByRole("button", { name: "서재로 돌아가기" }).click();
     await page.reload();
     const notes = await checkAnnotations(page, name);
     expect(notes).toHaveLength(2);
-    expect(notes).toContainEqual(expect.objectContaining({ opacity: 1, painted: true }));
+    expect(notes.every(note => note.opacity === 1 && note.painted)).toBe(true);
     await expect(badge).toBeVisible();
   });
 });
 
-test("형광펜에 주석을 추가하면 색이 사라지고 저장한 메모가 다른 브라우저에서도 열린다", async ({
+test("형광펜에 주석을 추가해도 색이 유지되고 예전 투명 주석도 색이 보인다", async ({
   page, browser, baseURL,
 }, info) => {
   test.skip(info.project.name !== "desktop", "오프라인 저장과 다운로드는 데스크톱 전용");
@@ -188,7 +204,7 @@ test("형광펜에 주석을 추가하면 색이 사라지고 저장한 메모�
     await expect(page.getByRole("status", { name: "이 기기에만 저장됨" })).toBeVisible();
     const [note] = await Promise.all([saved(), page.context().setOffline(false)]);
     expect(note.ok()).toBe(true);
-    await expect(frame.locator("svg.highlight")).toHaveAttribute("fill-opacity", "0");
+    await expect(frame.locator("svg.highlight")).toHaveAttribute("fill-opacity", "1");
     const badge = frame.locator(".annotationCommentButton");
     const transparent = "rgba(0, 0, 0, 0)";
     await expect(badge).toHaveCSS("background-color", transparent);
@@ -200,8 +216,8 @@ test("형광펜에 주석을 추가하면 색이 사라지고 저장한 메모�
     const annotated = readFileSync(await file.path());
     expect(annotated.subarray(0, buffer.length).equals(buffer)).toBe(true);
     expect(annotated.includes("/Highlight")).toBe(true);
-    expect(annotated.includes("/CA 0")).toBe(true);
-    expect(annotated.includes("/ca 0")).toBe(true);
+    expect(annotated.includes("/CA 1")).toBe(true);
+    expect(annotated.includes("/ca 0")).toBe(false);
 
     await page.getByRole("button", { name: "서재로 돌아가기" }).click();
     await page.reload();
@@ -217,8 +233,10 @@ test("형광펜에 주석을 추가하면 색이 사라지고 저장한 메모�
     try {
       const other = await fresh.newPage();
       await checkGuest(other, name, id, origin);
-      // Recreate the old opaque annotation and appearance without changing PDF byte offsets.
-      const legacy = annotated.toString("latin1").replaceAll("/CA 0", "/CA 1").replaceAll("/ca 0", "/ca 1");
+      // Make both the annotation and its appearance transparent, keeping byte offsets intact.
+      const legacy = annotated.toString("latin1").replace("/CA 1", "/CA 0")
+        .replace("/BM /Multiply", "/ca 0".padEnd("/BM /Multiply".length));
+      expect(legacy).toContain("/ca 0");
       await other.route(`**/api/public/papers/${id}`, route => route.fulfill({
         contentType: "application/pdf", body: Buffer.from(legacy, "latin1"),
       }));
